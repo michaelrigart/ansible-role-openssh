@@ -184,3 +184,18 @@ Each is run locally and in CI, and each new check is seen failing once with its 
   value wins in OpenSSH, so a mix would change the behaviour. Files there stay ignored, as today.
 - **`sshd -G` for the server check:** it accepts a config without a usable host key.
 - **Hardening the defaults:** your choice on 2026-12-24.
+
+## Decisions made without you
+
+1. **The role writes through a symlink instead of replacing it.**
+   - *What came up.* When a config file is a symlink, Ansible's `template` module by default replaces
+     the link with an empty file before it runs the check. A refused config then leaves an empty
+     `sshd_config`, against done-when 3, and the next restart could lock you out. Reproduced on
+     Debian 13.
+   - *Options.* Follow the link (`follow: true` on both template tasks), or keep replacing it and
+     name the exception in the README.
+   - *Taken.* Follow the link: a refused config then changes nothing. The cost: an accepted config
+     now changes the file the link points to, where the old role replaced the link with a file.
+     The README says so, and check 3 runs its `HostKey` and client cases on symlinked files.
+   - *To reverse.* Remove `follow: true` from both tasks in `tasks/main.yml`, and the step in
+     `tests/run.sh` that turns the two files into symlinks.
