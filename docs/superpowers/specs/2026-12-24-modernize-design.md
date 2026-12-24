@@ -203,7 +203,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      as symlinks and requires that it names both and changes neither link nor content.
    - *To reverse.* Remove the task `Refuse symlinked config files` in `tasks/main.yml`, the symlink
      scenario in `tests/run.sh` and the README paragraph on symlinks. `Look up the config files`
-     stays, because decision 3 uses it.
+     stays, because decision 3 uses it, and gets `follow: true`: without it, decision 3 restores a
+     symlinked file with the mode of the link, 0777.
 2. **The role refuses an `openssh_config_path` that ends in `sshd_config` or contains `$`.**
    - *What came up.* With `openssh_config_path` set to the server config, the client config replaces
      the server config, and a server config that is refused afterwards does not repair it. That is
@@ -249,9 +250,9 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      before only a run that changes the server config starts it.
    - *Cost.* About 85 lines in `tasks/` and `handlers/`, which brings the total to about 255 against
      the 170 estimated. A host whose OpenSSH config is already broken now fails on every run until
-     it is repaired. A play that ignores errors now stops when the role refuses a config or cannot restart
-     OpenSSH. If the connection drops between the write and the check, a file that only fails in
-     place stays; the next run then fails and names the cause.
+     it is repaired. A play that ignores errors now stops when the role refuses a config or cannot
+     restart OpenSSH. If the connection drops between the write and the check, a file that only
+     fails in place stays; the next run then fails and names the cause.
    - *Checks.* `tests/run.sh` covers each of the three cases, a custom client path that includes
      itself, one with its own owner, group and mode, a client config that did not exist before, a
      refused config under `ignore_errors`, and the lost host key once with nothing changed and once
