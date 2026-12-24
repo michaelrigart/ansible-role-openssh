@@ -203,13 +203,18 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      as symlinks and requires that it names both and changes neither link nor content.
    - *To reverse.* Remove the two tasks before `Configure OpenSSH client` in `tasks/main.yml` and
      the symlink scenario in `tests/run.sh`.
-2. **No guard against `openssh_config_path` naming the server config.**
-   - *What came up.* The pre-merge review asked to refuse it: the client config then replaces the
-     server config, and a server config that is refused afterwards does not repair it.
-   - *Options.* (a) A guard. (b) A rule in the README.
-   - *Taken.* (b). It is contradictory input that never worked: both tasks write the same file, so
-     every run changes it twice. Two versions of a guard each left a case open (another spelling of
-     the path, then a missing file) or refused harmless ones (hard links). The old role behaved the
-     same. The reviewer rates this as a lockout risk; I accept it as documented.
-   - *To reverse.* Add an `ansible.builtin.assert` on `openssh_config_path` before the two template
-     tasks.
+2. **The role refuses a client config whose file name is `sshd_config`.**
+   - *What came up.* With `openssh_config_path` set to the server config, the client config replaces
+     the server config, and a server config that is refused afterwards does not repair it. That is
+     against done-when 3.
+   - *Options.* (a) Refuse the file name. (b) Compare the path as text, which misses other
+     spellings. (c) Compare device and inode, which misses a missing file and refuses harmless hard
+     links. (d) Only a rule in the README, which leaves done-when 3 open.
+   - *Taken.* (a), before either file is written. Decision 1 already refuses a symlinked file, so
+     every remaining path to the server config ends in that name, whatever its spelling and whether
+     or not the file exists. The cost: a client config that is named `sshd_config` in another
+     directory is refused too. The README says so.
+   - *Check.* `tests/run.sh` runs the role with `openssh_config_path` set to
+     `/etc/ssh/./sshd_config`: it fails and the server config's checksum is unchanged.
+   - *To reverse.* Remove the task `Refuse the server config as client config` in `tasks/main.yml`
+     and its scenario in `tests/run.sh`.
