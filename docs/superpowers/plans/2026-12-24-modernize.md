@@ -98,8 +98,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
   8. Added by decision 1 in the spec: both config files moved aside and replaced by symlinks to
      them. The run fails, names both files as symlinks, and leaves links and content unchanged.
   9. Added by decision 2, and run before scenario 8: `openssh_config_path` set to
-     `/etc/ssh/./sshd_config`. The run fails, names `openssh_config_path`, and the server config's
-     checksum is unchanged.
+     `/etc/ssh/./sshd_config`, then to `/etc/ssh/$NAME`. Each run fails, names
+     `openssh_config_path`, and leaves the server config's checksum unchanged.
 
 - [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -144,8 +144,9 @@ second script runs syntax check and lint. The workflow only calls these two scri
   message is `<path> is a symlink. Replace it with a regular file first.`
 
   Added by decision 2, before those two and with the same tag: `Refuse the server config as client
-  config` (`ansible.builtin.assert`), with `openssh_config_path | basename != 'sshd_config'` and a
-  message that names `openssh_config_path`.
+  config` (`ansible.builtin.assert`), with two conditions, `openssh_config_path | basename !=
+  'sshd_config'` and `'$' not in openssh_config_path`, and a message that names
+  `openssh_config_path`.
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
@@ -199,7 +200,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | Client validation removed | scenario 6, client |
   | A task that reads the injected fact `ansible_distribution` | scenario 7 |
   | Symlink check removed | scenario 8 |
-  | File name check removed | scenario 9 |
+  | File name condition removed | scenario 9, `sshd_config` |
+  | `$` condition removed | scenario 9, `$NAME` |
 
 - [x] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
 

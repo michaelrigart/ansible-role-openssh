@@ -203,18 +203,21 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      as symlinks and requires that it names both and changes neither link nor content.
    - *To reverse.* Remove the two tasks before `Configure OpenSSH client` in `tasks/main.yml` and
      the symlink scenario in `tests/run.sh`.
-2. **The role refuses a client config whose file name is `sshd_config`.**
+2. **The role refuses an `openssh_config_path` that ends in `sshd_config` or contains `$`.**
    - *What came up.* With `openssh_config_path` set to the server config, the client config replaces
      the server config, and a server config that is refused afterwards does not repair it. That is
      against done-when 3.
-   - *Options.* (a) Refuse the file name. (b) Compare the path as text, which misses other
+   - *Options.* (a) Refuse the file name, and `$`. (b) Compare the path as text, which misses other
      spellings. (c) Compare device and inode, which misses a missing file and refuses harmless hard
      links. (d) Only a rule in the README, which leaves done-when 3 open.
    - *Taken.* (a), before either file is written. Decision 1 already refuses a symlinked file, so
      every remaining path to the server config ends in that name, whatever its spelling and whether
-     or not the file exists. The cost: a client config that is named `sshd_config` in another
-     directory is refused too. The README says so.
+     or not the file exists. Ansible expands `$VARIABLE` in a path on the host, which could hide the
+     name, so `$` is refused as well; its only other expansion, a leading `~`, cannot. The cost: a
+     client config that is named `sshd_config` in another directory, or whose path uses an
+     environment variable, is refused too. The README says so.
    - *Check.* `tests/run.sh` runs the role with `openssh_config_path` set to
-     `/etc/ssh/./sshd_config`: it fails and the server config's checksum is unchanged.
+     `/etc/ssh/./sshd_config` and to `/etc/ssh/$NAME`: both fail and the server config's checksum
+     is unchanged.
    - *To reverse.* Remove the task `Refuse the server config as client config` in `tasks/main.yml`
      and its scenario in `tests/run.sh`.
