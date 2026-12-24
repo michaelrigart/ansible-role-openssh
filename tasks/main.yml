@@ -102,9 +102,24 @@
           ansible.builtin.fail:
             msg: OpenSSH refused a config file, see the failed task above. The previous files are back.
 
-    - name: Restart OpenSSH when the server config changed
+    - name: Look up the OpenSSH units
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+      check_mode: true
+      changed_when: false
+      register: openssh_units
+      loop:
+        - ssh.service
+        - ssh.socket
+
+    - name: Request a restart of OpenSSH when needed
       ansible.builtin.debug:
-        msg: "{{ 'Restarting at the end of the play' if openssh_server_config is changed else 'No restart needed' }}"
-      changed_when: openssh_server_config is changed
+        msg: "ssh.service and ssh.socket: {{ openssh_unit_states | join(', ') }}"
+      vars:
+        openssh_unit_states: "{{ openssh_units.results | map(attribute='status.ActiveState') }}"
+      changed_when: >-
+        openssh_server_config is changed or
+        ('failed' in openssh_unit_states and 'active' not in openssh_unit_states)
       notify:
         - restart ssh

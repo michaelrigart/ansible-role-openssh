@@ -73,10 +73,10 @@ second script runs syntax check and lint. The workflow only calls these two scri
   --cgroupns=private --tmpfs /run --tmpfs /run/lock`, name with the process id), removes it in an
   `EXIT` trap, waits at most 60 seconds for systemd to report `running` or `degraded`, and applies
   `tests/test.yml` with `-i <name>, -c community.docker.docker`. A port "answers" when `ssh-keyscan`
-  inside the container returns an `ed25519` key. The expected activation is fixed per image and
-  never read from the host: `ssh.socket` active for `ubuntu:24.04`, inactive for `debian:13`; any other
-  image is an error. It is asserted after scenario 1 and after each move in scenario 3. Scenarios,
-  in this order:
+  inside the container returns an `ed25519` key; "does not" covers `127.0.0.1` and `::1`. The
+  expected activation is fixed per image and never read from the host: `ssh.socket` active for
+  `ubuntu:24.04`, inactive for `debian:13`; any other image is an error. It is asserted after
+  scenario 1 and after each move in scenario 3. Scenarios, in this order:
 
   1. Defaults. `sshd -G` and `ssh -G localhost` exit 0, and their stderr does not match
      `deprecated|unsupported|bad` (any case). `sshd -G` shows `channeltimeout session:*=1750` and
@@ -119,8 +119,10 @@ second script runs syntax check and lint. The workflow only calls these two scri
       back.
   12. Added by decision 3, after scenario 11: another process listens on 2223, on IPv4 and IPv6,
       because `sshd` starts when it can bind one of them. `["Port 2223", "UsePAM yes"]` with
-      `play_ignores_errors`: the run fails at the restart. Then `["Port 22", "UsePAM yes"]` applies
-      and 22 answers.
+      `play_ignores_errors`: the run fails at the restart. The port is freed and the same settings
+      apply: 2223 answers.
+  13. Added by decision 3, after scenario 12: with ssh stopped, the same settings apply and 2223
+      does not answer. Then `["Port 22", "UsePAM yes"]` applies and 22 answers.
 
 - [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -175,12 +177,13 @@ second script runs syntax check and lint. The workflow only calls these two scri
   `openssh_config_path`, `/usr/sbin/runuser -u nobody -- ssh -G localhost` (the full path, because
   `su` on Debian leaves `/usr/sbin` out of `PATH`), and `sshd -t` with the same `mkdir`. Its
   `rescue` writes the previous content, owner, group and mode back, removes a file that did not
-  exist, and ends in `ansible.builtin.fail`. The `notify` moves from the server template to a last
-  task after the block, `Restart OpenSSH when the server config changed` (`ansible.builtin.debug`,
-  `changed` when the server template changed). All tasks with the tag `configuration` sit in one
-  block, `Configure OpenSSH`, that carries the tag, `ignore_errors: false` and `ignore_unreachable:
-  false`: when a play ignores either, Ansible skips a `rescue` and goes on. Both handlers carry the
-  same two lines.
+  exist, and ends in `ansible.builtin.fail`. The `notify` moves from the server template to the
+  last of two tasks after it: `Look up the OpenSSH units` (`ssh.service` and `ssh.socket`, looked up
+  as in the handler) and `Request a restart of OpenSSH when needed` (`ansible.builtin.debug`,
+  `changed` when the server template changed, or when a unit is `failed` and none is `active`). All
+  tasks with the tag `configuration` sit in one block, `Configure OpenSSH`, that carries the tag,
+  `ignore_errors: false` and `ignore_unreachable: false`: when a play ignores either, Ansible skips
+  a `rescue` and goes on. Both handlers carry the same two lines.
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
@@ -249,6 +252,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | Host pattern escaped with `e` again | scenario 5, `quoted.example` |
   | `ignore_errors: false` removed from the block | scenario 10, ignored errors |
   | `ignore_errors: false` removed from the restart handler | scenario 12 |
+  | Restart requested only when the server config changed | scenario 12, port freed |
+  | Restart requested whenever no unit is active | scenario 13 |
 
 - [x] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
 

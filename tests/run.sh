@@ -46,12 +46,14 @@ recap() {
 }
 
 answers() {
-  in_host ssh-keyscan -T 5 -p "$1" 127.0.0.1 2>/dev/null | grep ed25519 >/dev/null
+  in_host ssh-keyscan -T 5 -p "$1" "${2:-127.0.0.1}" 2>/dev/null | grep ed25519 >/dev/null
 }
 
 answers_only_on() {
   answers "$1" || fail "port $1 does not answer"
-  if answers "$2"; then fail "port $2 still answers"; fi
+  for address in 127.0.0.1 ::1; do
+    if answers "$2" "$address"; then fail "port $2 still answers on $address"; fi
+  done
 }
 
 stop_service() {
@@ -174,13 +176,22 @@ in_host mv /etc/ssh/key.away /etc/ssh/ssh_host_ed25519_key
 answers 22 || fail "port 22 does not answer with the host key back"
 
 scenario "failed restart while the play ignores errors"
-docker exec -d "$host" python3 -m http.server --bind :: 2223
-if apply -e '{"play_ignores_errors": true, "openssh_server_settings": ["Port 2223", "UsePAM yes"]}'; then
+docker exec -d "$host" sh -c 'echo $$ >/run/port-taken && exec python3 -m http.server --bind :: 2223'
+settings='"openssh_server_settings": ["Port 2223", "UsePAM yes"]'
+if apply -e "{\"play_ignores_errors\": true, $settings}"; then
   fail "a failed restart is reported as success"
 fi
 grep -F 'Unable to restart service' "$run" >/dev/null || fail "the run fails for another reason"
-apply -e '{"openssh_server_settings": ["Port 22", "UsePAM yes"]}' || fail "port 22 does not apply after a failed restart"
-answers 22 || fail "port 22 does not answer after a failed restart"
+in_host sh -c 'kill "$(cat /run/port-taken)"'
+apply -e "{$settings}" || fail "the same settings fail once the port is free"
+answers 2223 || fail "port 2223 does not answer after a failed restart"
+
+scenario "server stopped on purpose"
+in_host systemctl stop ssh.socket ssh.service
+apply -e "{$settings}" || fail "the settings fail while the server is stopped"
+if answers 2223; then fail "the role starts a server that was stopped on purpose"; fi
+apply -e '{"openssh_server_settings": ["Port 22", "UsePAM yes"]}' || fail "port 22 does not apply after a stop"
+answers 22 || fail "port 22 does not answer after a stop"
 
 scenario "client path that can lead to the server config"
 before=$(snapshot /etc/ssh/sshd_config)

@@ -261,8 +261,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      `ignore_errors`, and the same settings bring the server up once the port is free. With
      unchanged settings a stopped server stays stopped. A dropped connection is not simulated.
    - *To reverse.* In `tasks/main.yml`, remove `Read the current config files`, `Check the installed
-     config files`, the `rescue` section, `Request a restart of OpenSSH when needed` and the
-     `ignore_errors` and `ignore_unreachable` lines, and move the `notify` back to `Configure
-     OpenSSH server`. Remove the same two lines from both handlers. In `tests/`, remove the three
-     scenarios for this decision and `play_ignores_errors`, and expect `changed=2` again in check
-     mode. Undo the README paragraph on the checks.
+     config files`, the `rescue` section, `Look up the OpenSSH units`, `Request a restart of OpenSSH
+     when needed` and the `ignore_errors` and `ignore_unreachable` lines, and move the `notify` back
+     to `Configure OpenSSH server`. Remove the same two lines from both handlers. In `tests/`,
+     remove the four scenarios for this decision and `play_ignores_errors`, and expect `changed=2`
+     again in check mode. Undo the README paragraphs on the checks.
