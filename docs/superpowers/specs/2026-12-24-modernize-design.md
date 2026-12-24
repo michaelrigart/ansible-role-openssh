@@ -187,15 +187,19 @@ Each is run locally and in CI, and each new check is seen failing once with its 
 
 ## Decisions made without you
 
-1. **The role writes through a symlink instead of replacing it.**
-   - *What came up.* When a config file is a symlink, Ansible's `template` module by default replaces
-     the link with an empty file before it runs the check. A refused config then leaves an empty
+1. **The role stops when a config file is a symlink.**
+   - *What came up.* When the destination is a symlink, Ansible's `template` module replaces the link
+     with an empty file before it runs the check. A refused config then leaves an empty
      `sshd_config`, against done-when 3, and the next restart could lock you out. Reproduced on
      Debian 13.
-   - *Options.* Follow the link (`follow: true` on both template tasks), or keep replacing it and
-     name the exception in the README.
-   - *Taken.* Follow the link: a refused config then changes nothing. The cost: an accepted config
-     now changes the file the link points to, where the old role replaced the link with a file.
-     The README says so, and check 3 runs its `HostKey` and client cases on symlinked files.
-   - *To reverse.* Remove `follow: true` from both tasks in `tasks/main.yml`, and the step in
-     `tests/run.sh` that turns the two files into symlinks.
+   - *Options.* (a) Stop before changing anything, with a message that names the file. (b) Write
+     through the link (`follow: true`): an accepted config could then overwrite any file the link
+     points to, as root, and a link to a missing file is still replaced by an empty one. (c) Leave
+     it and name the exception in the README.
+   - *Taken.* (a), for both config files, before either is written. The cost: on a host where one of
+     them is a symlink the role now fails until you replace the link with a regular file. The old
+     role replaced the link by itself. Hosts it already configured have regular files. The README
+     says so, and the test script runs the role once with both files as symlinks and requires that
+     it names both and changes neither link nor content.
+   - *To reverse.* Remove the two tasks before `Configure OpenSSH client` in `tasks/main.yml` and
+     the symlink scenario in `tests/run.sh`.

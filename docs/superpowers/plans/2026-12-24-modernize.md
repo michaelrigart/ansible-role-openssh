@@ -94,6 +94,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
      /nonexistent"]`, client `{"*": ["Bogus yes"]}`. Each run fails, its output contains `failed to
      validate`, the checksum of the file concerned is unchanged, and port 22 answers.
   7. No run printed `[DEPRECATION WARNING]`.
+  8. Added by decision 1 in the spec: both config files moved aside and replaced by symlinks to
+     them. The run fails, names both files as symlinks, and leaves links and content unchanged.
 
 - [ ] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -131,6 +133,11 @@ second script runs syntax check and lint. The workflow only calls these two scri
   validate: ssh -G -F %s localhost
   validate: /bin/sh -c 'mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -t -f %s'
   ```
+
+  Added by decision 1 in the spec, before the two template tasks and with the tag `configuration`:
+  `Look up the config files` (`ansible.builtin.stat` on `openssh_config_path` and
+  `/etc/ssh/sshd_config`) and `Refuse symlinked config files` (`ansible.builtin.assert`), whose
+  message is `<path> is a symlink. Replace it with a regular file first.`
 
 - [ ] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
@@ -175,7 +182,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | No restart at all (`notify` removed) | scenario 3 |
   | `mkdir` removed from the server check (U) | scenario 3 |
   | Lookup handler without `check_mode: true`, so it starts the socket (D) | scenario 1 |
-  | Lookup handler as a plain `command`, which check mode skips | scenario 4 |
+  | Server template task with `check_mode: false` | scenario 4, checksum |
   | Server template task with `when: not ansible_check_mode` | scenario 4 |
   | Client settings sorted by pattern in the template | scenario 5, `example.com` |
   | Template renders only the first `Host` block | scenario 5, `localhost` |
@@ -183,6 +190,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | Server check with `sshd -G` instead of `sshd -t` | scenario 6, `HostKey` |
   | Client validation removed | scenario 6, client |
   | A task that reads the injected fact `ansible_distribution` | scenario 7 |
+  | Symlink check removed | scenario 8 |
 
 - [ ] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
 
