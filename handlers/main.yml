@@ -1,6 +1,17 @@
 ---
 
-- name: restart ssh
-  service:
-    name: ssh
+- name: Look up ssh socket activation
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+    state: started
+  check_mode: true
+  changed_when: false
+  register: openssh_socket
+  listen: restart ssh
+
+- name: Restart ssh
+  ansible.builtin.systemd_service:
+    name: "{{ 'ssh.socket' if openssh_socket.status.ActiveState == 'active' else 'ssh.service' }}"
     state: restarted
+    daemon_reload: true
+  listen: restart ssh

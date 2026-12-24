@@ -1,32 +1,33 @@
 ---
 
-- name: install server and client packages
-  apt:
-    pkg: '{{item}}'
+- name: Install server and client packages
+  ansible.builtin.apt:
+    name:
+      - openssh-client
+      - openssh-server
     state: present
-    update_cache: yes
+    update_cache: true
     cache_valid_time: 3600
-  with_items:
-    - openssh-client
-    - openssh-server
   tags: package
 
-- name: configure OpenSSH client
-  template:
+- name: Configure OpenSSH client
+  ansible.builtin.template:
     src: ssh_config.j2
     dest: '{{ openssh_config_path }}'
     owner: root
     group: root
-    mode: 0644
+    mode: '0644'
+    validate: ssh -G -F %s localhost
   tags: configuration
 
-- name: configure OpenSSH server
-  template:
+- name: Configure OpenSSH server
+  ansible.builtin.template:
     src: sshd_config.j2
     dest: /etc/ssh/sshd_config
     owner: root
     group: root
-    mode: 0644
+    mode: '0644'
+    validate: /bin/sh -c 'mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -t -f %s'
   notify:
     - restart ssh
   tags: configuration

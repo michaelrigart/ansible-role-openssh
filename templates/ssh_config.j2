@@ -1,6 +1,6 @@
-{% for key, value in openssh_client_settings.iteritems() %}
-Host {{ key|e }}
+{% for key, value in openssh_client_settings.items() %}
+Host {{ key }}
 {% for param in value %}
-  {{param}}
+  {{ param }}
 {% endfor %}
 {% endfor %}
