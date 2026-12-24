@@ -191,16 +191,21 @@ Each is run locally and in CI, and each new check is seen failing once with its 
    - *What came up.* When the destination is a symlink, Ansible's `template` module replaces the
      link with an empty file before it runs the check. A refused config then leaves an empty
      `sshd_config`, against done-when 3, and the next restart could lock you out. Reproduced on
-     Debian 13. The same follows when `openssh_config_path` is `/etc/ssh/sshd_config`: the client
-     config replaces the server config, and a server config that is then refused does not repair it.
+     Debian 13. The same follows when `openssh_config_path` leads to the server config, under any
+     spelling or as a hard link: the client config replaces the server config, and a server config
+     that is then refused does not repair it.
    - *Options.* (a) Stop before changing anything, with a message that names the file. (b) Write
      through the link (`follow: true`): an accepted config could then overwrite any file the link
      points to, as root, and a link to a missing file is still replaced by an empty one. (c) Leave
      it and name the exception in the README.
-   - *Taken.* (a), before either file is written. The cost: on a host where one of them is a symlink
-     the role now fails until you replace the link with a regular file. The old role replaced the
-     link by itself with Ansible 2.4 or newer, so hosts it configured that way have regular files.
-     The README says so, and the test script runs the role once with both files as symlinks and
-     requires that it names both and changes neither link nor content.
+   - *Taken.* (a), before either file is written. Whether the paths are one file is decided on the
+     host, by device and inode, not by comparing text.
+   - *Cost.* On a host where one of them is a symlink the role now fails until you replace the link
+     with a regular file. The old role replaced the link by itself with Ansible 2.4 or newer, so
+     hosts it configured that way have regular files. Where both paths are one file, it fails until
+     `openssh_config_path` names a separate file. The README says both.
+   - *Checks.* `tests/run.sh` runs the role with both files as symlinks: it fails, names both, and
+     changes neither link nor content. It also runs it with `openssh_config_path` set to
+     `/etc/ssh/./sshd_config`: it fails and the server config's checksum is unchanged.
    - *To reverse.* Remove the three tasks between the package task and `Configure OpenSSH client` in
-     `tasks/main.yml`, and the symlink scenario in `tests/run.sh`.
+     `tasks/main.yml`, and those two scenarios in `tests/run.sh`.
