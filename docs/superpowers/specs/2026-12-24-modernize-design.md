@@ -19,15 +19,16 @@ the handler and the config checks, and on the current files, which total 190 lin
 
 ## Mandate
 
-- **Goal.** Bring this role up to date with ansible 14.2 / ansible-core 2.21 so that it is correct on
-  Ubuntu 24.04 and Debian 13, keeping its public variables and its behaviour except where the
+- **Goal.** Bring this role up to date with ansible 14.2 / ansible-core 2.21 so that it is correct
+  on Ubuntu 24.04 and Debian 13, keeping its public variables and its behaviour except where the
   current systems force a change.
 - **Done when.**
   1. On clean Ubuntu 24.04 and Debian 13 systems with systemd, the role with its default variables
      installs OpenSSH, both config files pass OpenSSH's own check without a warning, port 22
      answers, and a second run changes nothing.
   2. Changing `Port` in `openssh_server_settings` moves the running server to the new port on both.
-  3. An invalid server or client setting fails the run and leaves the file on disk unchanged.
+  3. A server config that `sshd -t` rejects, a missing host key included, and a client config that
+     `ssh -G` rejects each fail the run and leave the file on disk unchanged.
   4. `ansible-playbook --syntax-check` and `ansible-lint` pass, and neither they nor the runs in 1
      print an Ansible deprecation warning (`[DEPRECATION WARNING]`).
   5. A GitHub Actions workflow runs 1 to 4 on every PR and is green on this one.
@@ -53,8 +54,8 @@ the handler and the config checks, and on the current files, which total 190 lin
      setup, never the role, and drop no check. If one cannot run there, I say so in the PR.
   3. A lint rule conflicts with a name others may use (such as the handler name): I keep the name
      working and suppress that one rule on that one line if there is no other way.
-  4. A pinned version turns out not to work: I take the nearest older release that is at least
-     seven days old, and record it.
+  4. A pinned version turns out not to work: the pins stay as signed. I fix the role or the tests,
+     and if that is not possible I park it for you.
 
 ## What is wrong today
 
@@ -81,17 +82,21 @@ The role parses, so the syntax check alone finds none of the first five.
 - Fully qualified module names, quoted modes, `true`/`false`. The tags `package` and
   `configuration` stay. File paths, owners and modes stay.
 - `ssh_config.j2` uses `items()` and no longer HTML-escapes the host pattern.
-- Both template tasks validate before they replace the file: the server with `sshd -G -f`, the client
-  with `ssh -G -F`. Not `sshd -t`: on Ubuntu 24.04 it fails on a correct file whenever the
-  socket-activated server is not running, because `/run/sshd` is then missing. Both forms catch an
-  unknown option and a bad value, also inside `Match` and in a `Host` block that does not apply.
+- Both template tasks check the new file before it replaces the old one:
+  - **Server:** `sshd -t -f`, the check that systemd runs before it starts the server. It also loads
+    the host keys, so a config that parses but cannot start is refused. It needs `/run/sshd`, which
+    is missing on Ubuntu 24.04 while the socket-activated server is not running, so the check
+    creates that directory first, with the owner and mode systemd gives it.
+  - **Client:** `ssh -G -F` for `localhost`. It refuses unknown options and values that OpenSSH
+    rejects while reading the file, in every `Host` block. It does not see a value that only fails
+    when connecting to one host, such as a bad `%` token in `HostName`; that breaks only that host.
 
 ### Restart
 
-The handler looks up whether `ssh.socket` is active, without changing anything, and then restarts one
-unit in one task, together with the systemd reload: `ssh.socket` when it is active, otherwise
-`ssh.service`. It must stay one task: after the reload the changed socket has no open port until its
-restart, so with two tasks a run that opens a new connection per task would lock itself out.
+The handler looks up whether `ssh.socket` is active, without changing anything, and then restarts
+one unit in one task, together with the systemd reload: `ssh.socket` when it is active, otherwise
+`ssh.service`. It must stay one task: after the reload the changed socket has no open port until
+its restart, so with two tasks a run that opens a new connection per task would lock itself out.
 Restarting the socket also restarts a running `ssh.service`. Open sessions survive on both systems.
 
 The handler still answers to `notify: restart ssh`. The role now requires systemd on the host, which
@@ -112,8 +117,8 @@ that OpenSSH rejects now fails the run. Changed defaults:
 | Client | `PermitLocalCommand: no` becomes `PermitLocalCommand no` | Typo that OpenSSH rejects |
 | Both | `ChallengeResponseAuthentication` becomes `KbdInteractiveAuthentication` | Current name of the same option, same value |
 
-Apart from the idle cutoff, the server's effective settings (`sshd -G`) are the same before and after
-on both systems. `PermitRootLogin yes`, `PasswordAuthentication no` and the rest stay.
+Apart from the idle cutoff, the server's effective settings (`sshd -G`) are the same before and
+after on both systems. `PermitRootLogin yes`, `PasswordAuthentication no` and the rest stay.
 
 **The idle cutoff.** After 1750 seconds without traffic in a session it is closed, and a connection
 without open sessions or forwards is closed after the same time. The client exits with 255, so a
@@ -125,15 +130,15 @@ it. `ChannelTimeout *` was rejected because it also cuts idle forwards in an act
 
 - `meta/main.yml`: `galaxy_tags` instead of `categories`, `min_ansible_version: "2.21"`, platforms
   Ubuntu `noble` and Debian `trixie`. The Galaxy name does not change.
-- The README gets the supported systems, the requirements, the variables with an example, the changed
-  defaults above, and how to run the tests.
+- The README gets the supported systems, the requirements, the variables with an example, the
+  changed defaults above, and how to run the tests.
 
 ### Tests and CI
 
 - `tests/test.yml` finds the role relative to itself, so it works from any checkout folder.
 - A script in `tests/` takes a base image, starts a container with systemd, without OpenSSH and with
   service starts allowed as on a real host, and runs against it: the defaults, the same again (no
-  change allowed), a port change, and an invalid server and client setting. It fails on any
+  change allowed), a port change, and the refused configs of check 3 below. It fails on any
   `[DEPRECATION WARNING]` and removes its container at the end. Python's
   `CryptographyDeprecationWarning` about DSA does not count: ansible-core itself causes it with the
   newest `cryptography` library, whatever the role does.
@@ -151,25 +156,29 @@ Each is run locally and in CI, and each new check is seen failing once with its 
    "deprecated", "unsupported" or "bad"; port 22 answers with a host key.
 2. Port change to 2222, both systems: 2222 answers and 22 does not. On Ubuntu 24.04 this runs with
    `ssh.service` stopped and with it running.
-3. An invalid server setting and an invalid client setting: the task fails, the file's checksum is
-   unchanged, and the server still answers.
+3. Three refused configs: an unknown server setting, a server config whose only `HostKey` does not
+   exist, and an unknown client setting. Each time the task fails, the file's checksum is unchanged
+   and the server still answers. On Ubuntu 24.04 a valid config is also accepted while `/run/sshd`
+   does not exist.
 4. The effective idle settings are 1750 seconds. The cutoff itself was measured with 4 seconds
    during design and is not repeated in CI.
 
 ## Risks
 
-- **Lockout.** A wrong server config or restart can cut off a host. The validation, the single
-  restart task and check 2 cover this. Changing `Port` still means that the inventory and any
-  firewall must follow; the README says so.
+- **Lockout.** A wrong server config or restart can cut off a host. The server check, the single
+  restart task and checks 2 and 3 cover a server that would not start or not listen. They do not
+  cover a valid config that shuts you out, such as an `AllowUsers` without your user or a `Port`
+  that the inventory or the firewall does not follow; the README says so.
 - **Idle cutoff returns** on hosts that have run without it since OpenSSH 8.2. The README names it
   and how to turn it off.
-- **Older systems.** Ubuntu 22.04 and Debian 12 are no longer listed and are not tested. Their
-  OpenSSH has no `sshd -G` (added in 9.3), so the role stops there and leaves the server config
-  untouched.
+- **Older systems.** Ubuntu 22.04 and Debian 12 are no longer listed and are not tested. On Ubuntu
+  22.04 the default server config is refused, because its OpenSSH does not know `ChannelTimeout`
+  (added in 9.2); the server config there stays untouched.
 
 ## Rejected
 
 - **Molecule** for the test runs: another dependency for what one short script does.
-- **Drop-in files in `sshd_config.d`:** the role has always owned the whole file, and the first value
-  wins in OpenSSH, so a mix would change the behaviour. Files there stay ignored, as today.
+- **Drop-in files in `sshd_config.d`:** the role has always owned the whole file, and the first
+  value wins in OpenSSH, so a mix would change the behaviour. Files there stay ignored, as today.
+- **`sshd -G` for the server check:** it accepts a config without a usable host key.
 - **Hardening the defaults:** your choice on 2026-12-24.
