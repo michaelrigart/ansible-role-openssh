@@ -1,3 +1,7 @@
-- hosts: all
+---
+- name: Apply the openssh role
+  hosts: all
   roles:
-    - { role: ../../ansible-role-openssh, become: true }
+    - role: "{{ playbook_dir }}/.."  # noqa: role-name[path]
+      become: true
+      ignore_errors: "{{ play_ignores_errors | default(false) }}"
