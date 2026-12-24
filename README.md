@@ -14,7 +14,7 @@ Role Variables
 
 | Variable | Type | Content |
 |---|---|---|
-| `openssh_config_path` | path | Where the client config is written. Default: `/etc/ssh/ssh_config` |
+| `openssh_config_path` | path | Where the client config is written. Default: `/etc/ssh/ssh_config`. Never set it to the server config, `/etc/ssh/sshd_config` |
 | `openssh_client_settings` | dict | Per `Host` pattern, a list of client settings |
 | `openssh_server_settings` | list | The server settings |
 
