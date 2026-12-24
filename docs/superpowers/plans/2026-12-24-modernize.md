@@ -115,8 +115,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
         and the server settings of the first case
   11. Added by decision 3, after scenario 10: apply one `HostKey`, move that key away, and apply the
       same settings: the run fails. Set the server config's mode to 0600 and apply them again with
-      forced handlers: the run fails and the file is unchanged. Port 22 answers once the key is
-      back.
+      forced handlers: the run fails, the file is unchanged, and a unit is still active while the
+      key is away. Port 22 answers once the key is back.
   12. Added by decision 3, after scenario 11: another process listens on 2223, on IPv4 and IPv6,
       because `sshd` starts when it can bind one of them. `["Port 2223", "UsePAM yes"]` with
       `play_ignores_errors`: the run fails at the restart. The port is freed and the same settings

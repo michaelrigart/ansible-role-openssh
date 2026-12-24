@@ -176,6 +176,7 @@ in_host mv /etc/ssh/ssh_host_ed25519_key /etc/ssh/key.away
 rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
 in_host chmod 0600 /etc/ssh/sshd_config
 ANSIBLE_FORCE_HANDLERS=true rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
+in_host systemctl is-active ssh.service ssh.socket >/dev/null || fail "forced handlers restart into a refused config"
 in_host mv /etc/ssh/key.away /etc/ssh/ssh_host_ed25519_key
 answers 22 || fail "port 22 does not answer with the host key back"
 
