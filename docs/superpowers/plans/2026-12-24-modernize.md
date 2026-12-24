@@ -8,8 +8,8 @@
 ansible 14.2 / ansible-core 2.21, and CI proves it on every PR.
 
 **Architecture:** The role keeps its shape: one tasks file, two templates, one public handler name.
-A shell script runs the role from outside against a systemd container and checks the result; a second
-script runs syntax check and lint. The workflow only calls these two scripts.
+A shell script runs the role from outside against a systemd container and checks the result; a
+second script runs syntax check and lint. The workflow only calls these two scripts.
 
 **Tech Stack:** Ansible, bash, Docker, GitHub Actions.
 
@@ -51,9 +51,9 @@ script runs syntax check and lint. The workflow only calls these two scripts.
 - Modify: `tests/test.yml`
 
 **Interfaces:**
-- Produces: `tests/lint.sh` (no arguments) and `tests/run.sh <base image>`; both exit non-zero on the
-  first failed check and name it on stderr. Both need `ansible-playbook` and `ansible-lint` on
-  `PATH`; `run.sh` also needs `docker`.
+- Produces: `tests/lint.sh` (no arguments) and `tests/run.sh <base image>`; both exit non-zero on
+  the first failed check and name it on stderr. Both need `ansible-playbook` on `PATH`, `lint.sh`
+  also `ansible-lint`, `run.sh` also `docker`.
 
 - [ ] **Step 1: `tests/requirements.txt`** with the two pinned packages.
 
@@ -72,21 +72,24 @@ script runs syntax check and lint. The workflow only calls these two scripts.
   --cgroupns=private --tmpfs /run --tmpfs /run/lock`, name with the process id), removes it in an
   `EXIT` trap, waits at most 60 seconds for systemd to report `running` or `degraded`, and applies
   `tests/test.yml` with `-i <name>, -c community.docker.docker`. A port "answers" when `ssh-keyscan`
-  inside the container returns an `ed25519` key. Scenarios, in this order:
+  inside the container returns an `ed25519` key. The expected activation is fixed per image and never
+  read from the host: `ssh.socket` active for `ubuntu:24.04`, inactive for `debian:13`; any other
+  image is an error. It is asserted after scenario 1 and after each move in scenario 3. Scenarios,
+  in this order:
 
   1. Defaults. `sshd -G` and `ssh -G localhost` exit 0, and their stderr does not match
      `deprecated|unsupported|bad` (any case). `sshd -G` shows `channeltimeout session:*=1750` and
      `unusedconnectiontimeout 1750`. Port 22 answers.
   2. The same again: the recap shows `changed=0`.
-  3. Where `ssh.socket` is active, stop `ssh.service` and require that `/run/sshd` is gone. Then
+  3. On `ubuntu:24.04`, stop `ssh.service` and require that `/run/sshd` is gone. Then
      `openssh_server_settings: ["Port 2222", "UsePAM yes", "UseLogin no"]`: 2222 answers, 22 does
      not. Then, with the service now running, `["Port 22", "UsePAM yes"]`: 22 answers, 2222 does
-     not. After each move `ssh.service` is active, and `ssh.socket` is active exactly where it was
-     before.
-  4. `--check` with `["Port 2222", "UsePAM yes"]`: succeeds, 22 still answers, the server file's
-     checksum is unchanged.
-  5. `openssh_client_settings: {"example.com": ["Port 2200"], "*": ["Port 22"]}`: `ssh -G
-     example.com` shows `port 2200`, `ssh -G localhost` shows `port 22`.
+     not. After each move `ssh.service` is active once the port has answered.
+  4. `--check --diff` with `["Port 2222", "UsePAM yes"]`: succeeds, the output shows `+Port 2222`
+     and a recap of `changed=2` (the server template and the restart), 22 still answers, 2222 does
+     not, and the server file's checksum is unchanged.
+  5. `openssh_client_settings: {"example.com": ["Port 2200"], "*": ["Port 2300"]}`: `ssh -G
+     example.com` shows `port 2200`, `ssh -G localhost` shows `port 2300`.
   6. Refused, one run each: server `["Port 22", "Bogus yes"]`, server `["Port 22", "HostKey
      /nonexistent"]`, client `{"*": ["Bogus yes"]}`. Each run fails, its output contains `failed to
      validate`, the checksum of the file concerned is unchanged, and port 22 answers.
@@ -97,7 +100,7 @@ script runs syntax check and lint. The workflow only calls these two scripts.
   Run: `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`. Expected: both fail in scenario 1
   with `object of type 'dict' has no attribute 'iteritems'`.
 
-- [ ] **Step 7: Commit** `Add tests that run the role on Ubuntu 24.04 and Debian 13`, with the trailer
+- [ ] **Step 7: Commit** `Add tests that run the role on Ubuntu 24.04 and Debian 13`, with trailer
   `Bug-introduced-by: 895222239f7b30c645225d717aff78df61b99c4f`: the first commit already holds
   `iteritems()`, the `PermitLocalCommand:` typo and the restart of the service only.
 
@@ -162,14 +165,21 @@ script runs syntax check and lint. The workflow only calls these two scripts.
 
   | Change | Must fail in |
   |---|---|
-  | `UseLogin no` back in the server defaults | scenario 1 |
-  | `UnusedConnectionTimeout` line removed | scenario 1 |
+  | `UseLogin no` back in the server defaults | scenario 1, server warning |
+  | `RSAAuthentication no` back in the client defaults | scenario 1, client warning |
+  | `ChannelTimeout` line removed, the other timeout kept | scenario 1, `channeltimeout` |
+  | `UnusedConnectionTimeout` line removed, the other kept | scenario 1, `unusedconnectiontimeout` |
+  | A task that enables and starts `ssh.socket` instead of `ssh.service` (D) | scenario 1, activation |
   | A task that always reports a change | scenario 2 |
   | Handler restarts `ssh.service` without `daemon_reload` (U) | scenario 3 |
+  | No restart at all (`notify` removed) | scenario 3 |
   | `mkdir` removed from the server check (U) | scenario 3 |
   | Lookup handler without `check_mode: true`, so it starts the socket (D) | scenario 1 |
   | Lookup handler as a plain `command`, which check mode skips | scenario 4 |
-  | Client settings sorted by pattern in the template | scenario 5 |
+  | Server template task with `when: not ansible_check_mode` | scenario 4 |
+  | Client settings sorted by pattern in the template | scenario 5, `example.com` |
+  | Template renders only the first `Host` block | scenario 5, `localhost` |
+  | Server validation removed | scenario 6, `Bogus` |
   | Server check with `sshd -G` instead of `sshd -t` | scenario 6, `HostKey` |
   | Client validation removed | scenario 6, client |
   | A task that reads the injected fact `ansible_distribution` | scenario 7 |
