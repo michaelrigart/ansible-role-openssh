@@ -2,7 +2,8 @@
 
 > **For agentic workers:** Run under the `plan-run` skill. Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** In progress
+**Status:** Implemented in
+<https://github.com/michaelrigart/ansible-role-openssh/pull/1>. Completed; do not run it again.
 
 **Goal:** The role installs and configures OpenSSH correctly on Ubuntu 24.04 and Debian 13 with
 ansible 14.2 / ansible-core 2.21, and CI proves it on every PR.
@@ -55,25 +56,25 @@ second script runs syntax check and lint. The workflow only calls these two scri
   the first failed check and name it on stderr. Both need `ansible-playbook` on `PATH`, `lint.sh`
   also `ansible-lint`, `run.sh` also `docker`.
 
-- [ ] **Step 1: `tests/requirements.txt`** with the two pinned packages.
+- [x] **Step 1: `tests/requirements.txt`** with the two pinned packages.
 
-- [ ] **Step 2: `tests/test.yml`:** one named play on `hosts: all` that applies the role with
+- [x] **Step 2: `tests/test.yml`:** one named play on `hosts: all` that applies the role with
   `become: true` through `role: "{{ playbook_dir }}/.."  # noqa: role-name[path]`.
 
-- [ ] **Step 3: `tests/lint.sh`:** from the repository root, runs
+- [x] **Step 3: `tests/lint.sh`:** from the repository root, runs
   `ansible-playbook -i tests/inventory --syntax-check tests/test.yml` and `ansible-lint --offline`,
   shows their output, and fails when either fails or prints `[DEPRECATION WARNING]`.
 
-- [ ] **Step 4: `tests/container/Dockerfile`:** `ARG BASE`, `FROM ${BASE}`; installs `systemd`,
+- [x] **Step 4: `tests/container/Dockerfile`:** `ARG BASE`, `FROM ${BASE}`; installs `systemd`,
   `systemd-sysv`, `python3`, `python3-apt` and `sudo`; removes `/usr/sbin/policy-rc.d` so that
   installing OpenSSH starts it as on a real host; `CMD ["/sbin/init"]`. OpenSSH is not installed.
 
-- [ ] **Step 5: `tests/run.sh`:** builds the image, starts one container (`--privileged
+- [x] **Step 5: `tests/run.sh`:** builds the image, starts one container (`--privileged
   --cgroupns=private --tmpfs /run --tmpfs /run/lock`, name with the process id), removes it in an
   `EXIT` trap, waits at most 60 seconds for systemd to report `running` or `degraded`, and applies
   `tests/test.yml` with `-i <name>, -c community.docker.docker`. A port "answers" when `ssh-keyscan`
-  inside the container returns an `ed25519` key. The expected activation is fixed per image and never
-  read from the host: `ssh.socket` active for `ubuntu:24.04`, inactive for `debian:13`; any other
+  inside the container returns an `ed25519` key. The expected activation is fixed per image and
+  never read from the host: `ssh.socket` active for `ubuntu:24.04`, inactive for `debian:13`; any other
   image is an error. It is asserted after scenario 1 and after each move in scenario 3. Scenarios,
   in this order:
 
@@ -97,12 +98,12 @@ second script runs syntax check and lint. The workflow only calls these two scri
   8. Added by decision 1 in the spec: both config files moved aside and replaced by symlinks to
      them. The run fails, names both files as symlinks, and leaves links and content unchanged.
 
-- [ ] **Step 6: See both fail for the known reasons.**
+- [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
   Run: `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`. Expected: both fail in scenario 1
   with `object of type 'dict' has no attribute 'iteritems'`.
 
-- [ ] **Step 7: Commit** `Add tests that run the role on Ubuntu 24.04 and Debian 13`, with trailer
+- [x] **Step 7: Commit** `Add tests that run the role on Ubuntu 24.04 and Debian 13`, with trailer
   `Bug-introduced-by: 895222239f7b30c645225d717aff78df61b99c4f`: the first commit already holds
   `iteritems()`, the `PermitLocalCommand:` typo and the restart of the service only.
 
@@ -118,14 +119,14 @@ second script runs syntax check and lint. The workflow only calls these two scri
 - Consumes: the two test scripts.
 - Produces: handler topic `restart ssh`; the changed defaults that Task 4 documents.
 
-- [ ] **Step 1: `templates/`:** `ssh_config.j2` loops over `openssh_client_settings.items()` and
+- [x] **Step 1: `templates/`:** `ssh_config.j2` loops over `openssh_client_settings.items()` and
   prints the pattern without the `e` filter; spacing `{{ param }}` in both.
 
-- [ ] **Step 2: `defaults/main.yml`:** exactly the changes in the spec's Defaults table. The two new
+- [x] **Step 2: `defaults/main.yml`:** exactly the changes in the spec's Defaults table. The two new
   server lines take the place of the two `ClientAlive` lines; every other line keeps its value and
   order. File ends with a newline.
 
-- [ ] **Step 3: `tasks/main.yml`:** three tasks, `Install server and client packages`, `Configure
+- [x] **Step 3: `tasks/main.yml`:** three tasks, `Install server and client packages`, `Configure
   OpenSSH client`, `Configure OpenSSH server`, with `ansible.builtin.apt` (both packages as a list
   under `name`) and `ansible.builtin.template`, mode `"0644"`. Validation:
 
@@ -139,7 +140,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   `/etc/ssh/sshd_config`) and `Refuse symlinked config files` (`ansible.builtin.assert`), whose
   message is `<path> is a symlink. Replace it with a regular file first.`
 
-- [ ] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
+- [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
   ```yaml
   - name: Look up ssh socket activation
@@ -159,14 +160,14 @@ second script runs syntax check and lint. The workflow only calls these two scri
     listen: restart ssh
   ```
 
-- [ ] **Step 5: `meta/main.yml`:** `galaxy_tags` with the two current categories, no `categories`,
+- [x] **Step 5: `meta/main.yml`:** `galaxy_tags` with the two current categories, no `categories`,
   `min_ansible_version: "2.21"`, platforms Ubuntu `noble` and Debian `trixie`. Author, description,
   company, licence and `dependencies` stay.
 
-- [ ] **Step 6: Run** `tests/lint.sh`, `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`.
+- [x] **Step 6: Run** `tests/lint.sh`, `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`.
   Expected: all exit 0.
 
-- [ ] **Step 7: Revert check.** Apply each change below alone, see the named scenario fail, undo it.
+- [x] **Step 7: Revert check.** Apply each change below alone, see the named scenario fail, undo it.
   Those marked U only show on Ubuntu 24.04, D only on Debian 13. All run in scratch copies of the
   checkout.
 
@@ -180,7 +181,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | A task that always reports a change | scenario 2 |
   | Handler restarts `ssh.service` without `daemon_reload` (U) | scenario 3 |
   | No restart at all (`notify` removed) | scenario 3 |
-  | `mkdir` removed from the server check (U) | scenario 3 |
+  | `mkdir` removed from the server check (U) | scenario 1 |
   | Lookup handler without `check_mode: true`, so it starts the socket (D) | scenario 1 |
   | Server template task with `check_mode: false` | scenario 4, checksum |
   | Server template task with `when: not ansible_check_mode` | scenario 4 |
@@ -192,7 +193,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | A task that reads the injected fact `ansible_distribution` | scenario 7 |
   | Symlink check removed | scenario 8 |
 
-- [ ] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
+- [x] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
 
 ### Task 3: CI workflow
 
@@ -201,16 +202,16 @@ second script runs syntax check and lint. The workflow only calls these two scri
 **Files:**
 - Create: `.github/workflows/ci.yml`
 
-- [ ] **Step 1: Write the workflow:** name `CI`; on `pull_request` and on `push` to `master`;
+- [x] **Step 1: Write the workflow:** name `CI`; on `pull_request` and on `push` to `master`;
   `permissions: contents: read`; `runs-on: ubuntu-24.04`. Job `lint` runs `tests/lint.sh`. Job
   `converge`, with `fail-fast: false` over `["ubuntu:24.04", "debian:13"]`, runs `tests/run.sh` with
   that image. Both check out with `persist-credentials: false`, set up Python 3.13 and install
   `tests/requirements.txt`. Actions are pinned by commit with the version as a trailing comment.
 
-- [ ] **Step 2: Run** `tests/lint.sh`, which also lints the workflow file. Expected: exit 0. The
+- [x] **Step 2: Run** `tests/lint.sh`, which also lints the workflow file. Expected: exit 0. The
   workflow itself is proven by its first run on the PR.
 
-- [ ] **Step 3: Commit** `Run the checks on every pull request`.
+- [x] **Step 3: Commit** `Run the checks on every pull request`.
 
 ### Task 4: README
 
@@ -219,7 +220,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
 **Files:**
 - Modify: `README.md`
 
-- [ ] **Step 1: Rewrite the README** with these sections, keeping licence and author:
+- [x] **Step 1: Rewrite the README** with these sections, keeping licence and author:
   - Requirements: Ubuntu 24.04 or Debian 13 with systemd; ansible-core 2.21.
   - Role Variables: the three variables, type, default, one example each. Both config files are
     replaced whole, and files in `sshd_config.d` are not read. A config that OpenSSH rejects fails
@@ -232,10 +233,10 @@ second script runs syntax check and lint. The workflow only calls these two scri
   - Example Playbook: valid YAML in current syntax.
   - Tests: install `tests/requirements.txt`, run the two scripts.
 
-- [ ] **Step 2: Check:** every changed default in `git diff origin/master -- defaults/main.yml`
+- [x] **Step 2: Check:** every changed default in `git diff origin/master -- defaults/main.yml`
   appears in the README, and the example playbook parses as YAML.
 
-- [ ] **Step 3: Commit** `Document supported systems and changed defaults`.
+- [x] **Step 3: Commit** `Document supported systems and changed defaults`.
 
 ## Finish
 

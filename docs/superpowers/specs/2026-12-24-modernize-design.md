@@ -1,6 +1,6 @@
 # Modernize ansible-role-openssh
 
-**Status:** In progress
+**Status:** Implemented in <https://github.com/michaelrigart/ansible-role-openssh/pull/1>
 **Sign-off:** Michael, 2026-12-24: "I follow your recommendations"
 **Size:** about 170 lines of non-test code (added plus deleted) over `defaults/`, `handlers/`,
 `meta/`, `tasks/`, `templates/` and one workflow; about 150 lines of tests. Based on a prototype of
@@ -188,8 +188,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
 ## Decisions made without you
 
 1. **The role stops when a config file is a symlink.**
-   - *What came up.* When the destination is a symlink, Ansible's `template` module replaces the link
-     with an empty file before it runs the check. A refused config then leaves an empty
+   - *What came up.* When the destination is a symlink, Ansible's `template` module replaces the
+     link with an empty file before it runs the check. A refused config then leaves an empty
      `sshd_config`, against done-when 3, and the next restart could lock you out. Reproduced on
      Debian 13.
    - *Options.* (a) Stop before changing anything, with a message that names the file. (b) Write
