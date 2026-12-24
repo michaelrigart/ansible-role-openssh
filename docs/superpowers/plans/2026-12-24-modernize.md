@@ -87,7 +87,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
      not. Then, with the service now running, `["Port 22", "UsePAM yes"]`: 22 answers, 2222 does
      not. After each move `ssh.service` is active once the port has answered.
   4. `--check --diff` with `["Port 2222", "UsePAM yes"]`: succeeds, the output shows `+Port 2222`
-     and a recap of `changed=2` (the server template and the restart), 22 still answers, 2222 does
+     and a recap of `changed=3` (the server template, the restart request and the restart), 22 still answers, 2222 does
      not, and the server file's checksum is unchanged.
   5. `openssh_client_settings: {"\"example.com\"": ["Port 2200"], "*": ["Port 2300"]}`: `ssh -G
      example.com` shows `port 2200`, `ssh -G localhost` shows `port 2300`. The quotes in the pattern
@@ -101,12 +101,14 @@ second script runs syntax check and lint. The workflow only calls these two scri
   9. Added by decision 2, and run before scenario 8: `openssh_config_path` set to
      `/etc/ssh/./sshd_config`, then to `/etc/ssh/$NAME`. Each run fails, names
      `openssh_config_path`, and leaves the server config's checksum unchanged.
-  10. Added by decision 3, and run after scenario 6 with its assertions: server `["Include
-      /etc/ssh/sshd_config"]` and client `{"*": ["Include ~/.ssh/other"]}`, which only the in-place
-      check refuses. The client case again with `ssh_config` moved away: the file is not created.
-  11. Added by decision 3, after scenario 10: apply one `HostKey`, move that key away, set the
-      server config's mode to 0600, and apply the same settings. The run fails, the checksum is
-      unchanged and port 22 answers.
+  10. Added by decision 3, and run after scenario 6 with its assertions, where owner and mode count
+      as well: server `["Include /etc/ssh/sshd_config"]`; client `{"*": ["Include ~/.ssh/other"]}`;
+      and `openssh_config_path: /etc/ssh/custom`, a valid file of `nobody` with mode 0600, with
+      `{"*": ["Include /etc/ssh/custom"]}`. Only the in-place check refuses these. The second case
+      again with `ssh_config` moved away: the file is not created.
+  11. Added by decision 3, after scenario 10: apply one `HostKey`, move that key away, and apply the
+      same settings: the run fails. Set the server config's mode to 0600 and apply them again with
+      forced handlers: the run fails, the file is unchanged and port 22 answers.
 
 - [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -157,9 +159,12 @@ second script runs syntax check and lint. The workflow only calls these two scri
 
   Added by decision 3: `Read the current config files` (`ansible.builtin.slurp`, only files that
   exist), then the block `Write the config files` with both template tasks and `Check the installed
-  config files` (`ansible.builtin.command`, never `changed`), which runs `runuser -u nobody -- ssh
-  -G localhost` and `sshd -t` with the same `mkdir`. Its `rescue` writes the previous content and
-  mode back, removes a file that did not exist, and ends in `ansible.builtin.fail`.
+  config files` (`ansible.builtin.command`, never `changed`), which runs `ssh -G -F` on
+  `openssh_config_path`, `runuser -u nobody -- ssh -G localhost`, and `sshd -t` with the same
+  `mkdir`. Its `rescue` writes the previous content, owner, group and mode back, removes a file that
+  did not exist, and ends in `ansible.builtin.fail`. The `notify` moves from the server template to
+  a last task after the block, `Restart OpenSSH when the server config changed`
+  (`ansible.builtin.debug`, `changed` when the server template changed).
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
@@ -216,10 +221,13 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | File name condition removed | scenario 9, `sshd_config` |
   | `$` condition removed | scenario 9, `$NAME` |
   | In-place server check removed | scenario 10, server |
-  | In-place client check removed | scenario 10, client |
-  | Previous files not put back | scenario 10, checksum |
+  | In-place client check without `-F` removed | scenario 10, `~/.ssh/other` |
+  | In-place client check with `-F` removed | scenario 10, `/etc/ssh/custom` |
+  | Previous files not put back | scenario 10, server |
+  | Owner not put back | scenario 10, `/etc/ssh/custom` |
   | New file not removed | scenario 10, new client config |
-  | In-place check only when a file changed | scenario 11 |
+  | In-place check only when a file changed | scenario 11, first run |
+  | `notify` on the server template again | scenario 11, forced handlers |
   | Host pattern escaped with `e` again | scenario 5, `example.com` |
 
 - [x] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
