@@ -89,8 +89,9 @@ second script runs syntax check and lint. The workflow only calls these two scri
   4. `--check --diff` with `["Port 2222", "UsePAM yes"]`: succeeds, the output shows `+Port 2222`
      and a recap of `changed=2` (the server template and the restart), 22 still answers, 2222 does
      not, and the server file's checksum is unchanged.
-  5. `openssh_client_settings: {"example.com": ["Port 2200"], "*": ["Port 2300"]}`: `ssh -G
-     example.com` shows `port 2200`, `ssh -G localhost` shows `port 2300`.
+  5. `openssh_client_settings: {"\"example.com\"": ["Port 2200"], "*": ["Port 2300"]}`: `ssh -G
+     example.com` shows `port 2200`, `ssh -G localhost` shows `port 2300`. The quotes in the pattern
+     only work when the template does not escape them.
   6. Refused, one run each: server `["Port 22", "Bogus yes"]`, server `["Port 22", "HostKey
      /nonexistent"]`, client `{"*": ["Bogus yes"]}`. Each run fails, its output contains `failed to
      validate`, the checksum of the file concerned is unchanged, and port 22 answers.
@@ -100,6 +101,12 @@ second script runs syntax check and lint. The workflow only calls these two scri
   9. Added by decision 2, and run before scenario 8: `openssh_config_path` set to
      `/etc/ssh/./sshd_config`, then to `/etc/ssh/$NAME`. Each run fails, names
      `openssh_config_path`, and leaves the server config's checksum unchanged.
+  10. Added by decision 3, and run after scenario 6 with its assertions: server `["Include
+      /etc/ssh/sshd_config"]` and client `{"*": ["Include ~/.ssh/other"]}`, which only the in-place
+      check refuses. The client case again with `ssh_config` moved away: the file is not created.
+  11. Added by decision 3, after scenario 10: apply one `HostKey`, move that key away, set the
+      server config's mode to 0600, and apply the same settings. The run fails, the checksum is
+      unchanged and port 22 answers.
 
 - [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -147,6 +154,12 @@ second script runs syntax check and lint. The workflow only calls these two scri
   config` (`ansible.builtin.assert`), with two conditions, `openssh_config_path | basename !=
   'sshd_config'` and `'$' not in openssh_config_path`, and a message that names
   `openssh_config_path`.
+
+  Added by decision 3: `Read the current config files` (`ansible.builtin.slurp`, only files that
+  exist), then the block `Write the config files` with both template tasks and `Check the installed
+  config files` (`ansible.builtin.command`, never `changed`), which runs `runuser -u nobody -- ssh
+  -G localhost` and `sshd -t` with the same `mkdir`. Its `rescue` writes the previous content and
+  mode back, removes a file that did not exist, and ends in `ansible.builtin.fail`.
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
@@ -202,6 +215,12 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | Symlink check removed | scenario 8 |
   | File name condition removed | scenario 9, `sshd_config` |
   | `$` condition removed | scenario 9, `$NAME` |
+  | In-place server check removed | scenario 10, server |
+  | In-place client check removed | scenario 10, client |
+  | Previous files not put back | scenario 10, checksum |
+  | New file not removed | scenario 10, new client config |
+  | In-place check only when a file changed | scenario 11 |
+  | Host pattern escaped with `e` again | scenario 5, `example.com` |
 
 - [x] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
 

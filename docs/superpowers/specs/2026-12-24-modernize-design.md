@@ -221,3 +221,27 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      is unchanged.
    - *To reverse.* Remove the task `Refuse the server config as client config` in `tasks/main.yml`
      and its scenario in `tests/run.sh`.
+3. **The role also checks the installed files, on every run, and puts the old ones back.**
+   - *What came up.* The check before the write sees a copy at another path, and Ansible skips it
+     when the content did not change. Reproduced on both systems: a host key that has disappeared is
+     not noticed when the settings are the same, a server config that includes itself passes and
+     then does not start, and a client `Include ~/...` passes although OpenSSH refuses `~` in the
+     system-wide file. All three are against done-when 3.
+   - *Options.* (a) After both files are written, let OpenSSH read them in place, on every run, and
+     restore the previous files when it refuses. (b) The same without restoring: the run fails, but
+     the bad file stays for the next restart. (c) Refuse such `Include` lines by their text, which
+     misses wildcards and nested files. (d) Check in a mount namespace, where the new file already
+     has its final path; that fails in containers without that privilege.
+   - *Taken.* (a). The check before the write stays, so common mistakes never reach the disk. The
+     in-place checks are `sshd -t`, and `ssh -G localhost` as the user `nobody`, because root's own
+     `~/.ssh/config` must not decide it. When any step fails, both files get their previous content
+     and mode, a file that did not exist is removed, and the run fails before the restart. This also
+     covers a relative client `Include`, so the README no longer names it as a limit.
+   - *Cost.* About 45 lines in `tasks/main.yml`, which brings the total to about 215 against the
+     170 estimated. A host whose OpenSSH config is already broken now fails on every run until it is
+     repaired. If the connection drops between the write and the check, a file that only fails in
+     place stays; the next run then fails and names the cause.
+   - *Checks.* `tests/run.sh` covers each of the three cases, and one where the client config did
+     not exist before. Each run fails, the files are as before, and the server still answers.
+   - *To reverse.* In `tasks/main.yml`, remove `Read the current config files`, `Check the installed
+     config files` and the `rescue` section, and the two scenarios in `tests/run.sh`.
