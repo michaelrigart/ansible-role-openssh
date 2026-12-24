@@ -10,6 +10,15 @@
     cache_valid_time: 3600
   tags: package
 
+- name: Refuse the server config as client config
+  ansible.builtin.assert:
+    that:
+      - openssh_config_path | basename != 'sshd_config'
+      - "'$' not in openssh_config_path"
+    fail_msg: openssh_config_path must not be named sshd_config or contain a $.
+    quiet: true
+  tags: configuration
+
 - name: Look up the config files
   ansible.builtin.stat:
     path: '{{ item }}'

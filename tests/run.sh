@@ -139,6 +139,14 @@ refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Port 22", "Bogus yes
 refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Port 22", "HostKey /nonexistent"]}'
 refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Bogus yes"]}}'
 
+scenario "client path that can lead to the server config"
+before=$(checksum /etc/ssh/sshd_config)
+for path in /etc/ssh/./sshd_config '/etc/ssh/$NAME'; do
+  if apply -e "{\"openssh_config_path\": \"$path\"}"; then fail "accepted $path"; fi
+  grep -F openssh_config_path "$run" >/dev/null || fail "$path is refused for another reason"
+  [ "$(checksum /etc/ssh/sshd_config)" = "$before" ] || fail "sshd_config changed by $path"
+done
+
 scenario "symlinked config files"
 for file in ssh_config sshd_config; do
   in_host sh -c "mv /etc/ssh/$file /etc/ssh/$file.real && ln -s $file.real /etc/ssh/$file"
