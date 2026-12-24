@@ -1,0 +1,226 @@
+# Modernize ansible-role-openssh Implementation Plan
+
+> **For agentic workers:** Run under the `plan-run` skill. Steps use checkbox (`- [ ]`) syntax.
+
+**Status:** In progress
+
+**Goal:** The role installs and configures OpenSSH correctly on Ubuntu 24.04 and Debian 13 with
+ansible 14.2 / ansible-core 2.21, and CI proves it on every PR.
+
+**Architecture:** The role keeps its shape: one tasks file, two templates, one public handler name.
+A shell script runs the role from outside against a systemd container and checks the result; a second
+script runs syntax check and lint. The workflow only calls these two scripts.
+
+**Tech Stack:** Ansible, bash, Docker, GitHub Actions.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-modernize-design.md`
+
+## Global Constraints
+
+- Public variables keep name and shape: `openssh_config_path`, `openssh_client_settings` (dict of
+  host pattern to list), `openssh_server_settings` (list). Tags `package` and `configuration` stay.
+- `notify: restart ssh` keeps working for other roles.
+- Supported: Ubuntu 24.04 (`noble`) and Debian 13 (`trixie`), systemd only.
+- Dependencies exactly as in the mandate: `ansible==14.2.0`, `ansible-lint==26.11.1`,
+  `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1),
+  `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` (v7.1.0), images `ubuntu:24.04`
+  and `debian:13`. Nothing else.
+- No explanatory comments, no licence headers. A `noqa` names its rule.
+- Push only `git push origin feat/modernize`.
+
+## Review Focus
+
+1. A playbook that still sets an option OpenSSH ignores with a warning (`UseLogin no`): the run
+   succeeds. Tested in Task 1, scenario 3.
+2. Several `Host` blocks: the first match wins, in the order written. Tested in Task 1, scenario 5.
+3. `--check` on a configured host with a pending change: succeeds and changes nothing. Tested in
+   Task 1, scenario 4.
+4. The host answers on the new port, but another run or a reboot follows: the socket and the service
+   must both be healthy after the restart, not only reachable. Tested in Task 1, scenario 3.
+5. A refused config must fail because of the check, not for another reason. Tested in Task 1,
+   scenario 6.
+
+---
+
+### Task 1: Test scripts, failing against today's role
+
+**Depends on:** none
+
+**Files:**
+- Create: `tests/requirements.txt`, `tests/lint.sh`, `tests/run.sh`, `tests/container/Dockerfile`
+- Modify: `tests/test.yml`
+
+**Interfaces:**
+- Produces: `tests/lint.sh` (no arguments) and `tests/run.sh <base image>`; both exit non-zero on the
+  first failed check and name it on stderr. Both need `ansible-playbook` and `ansible-lint` on
+  `PATH`; `run.sh` also needs `docker`.
+
+- [ ] **Step 1: `tests/requirements.txt`** with the two pinned packages.
+
+- [ ] **Step 2: `tests/test.yml`:** one named play on `hosts: all` that applies the role with
+  `become: true` through `role: "{{ playbook_dir }}/.."  # noqa: role-name[path]`.
+
+- [ ] **Step 3: `tests/lint.sh`:** from the repository root, runs
+  `ansible-playbook -i tests/inventory --syntax-check tests/test.yml` and `ansible-lint --offline`,
+  shows their output, and fails when either fails or prints `[DEPRECATION WARNING]`.
+
+- [ ] **Step 4: `tests/container/Dockerfile`:** `ARG BASE`, `FROM ${BASE}`; installs `systemd`,
+  `systemd-sysv`, `python3`, `python3-apt` and `sudo`; removes `/usr/sbin/policy-rc.d` so that
+  installing OpenSSH starts it as on a real host; `CMD ["/sbin/init"]`. OpenSSH is not installed.
+
+- [ ] **Step 5: `tests/run.sh`:** builds the image, starts one container (`--privileged
+  --cgroupns=private --tmpfs /run --tmpfs /run/lock`, name with the process id), removes it in an
+  `EXIT` trap, waits at most 60 seconds for systemd to report `running` or `degraded`, and applies
+  `tests/test.yml` with `-i <name>, -c community.docker.docker`. A port "answers" when `ssh-keyscan`
+  inside the container returns an `ed25519` key. Scenarios, in this order:
+
+  1. Defaults. `sshd -G` and `ssh -G localhost` exit 0, and their stderr does not match
+     `deprecated|unsupported|bad` (any case). `sshd -G` shows `channeltimeout session:*=1750` and
+     `unusedconnectiontimeout 1750`. Port 22 answers.
+  2. The same again: the recap shows `changed=0`.
+  3. Where `ssh.socket` is active, stop `ssh.service` and require that `/run/sshd` is gone. Then
+     `openssh_server_settings: ["Port 2222", "UsePAM yes", "UseLogin no"]`: 2222 answers, 22 does
+     not. Then, with the service now running, `["Port 22", "UsePAM yes"]`: 22 answers, 2222 does
+     not. After each move `ssh.service` is active, and `ssh.socket` is active exactly where it was
+     before.
+  4. `--check` with `["Port 2222", "UsePAM yes"]`: succeeds, 22 still answers, the server file's
+     checksum is unchanged.
+  5. `openssh_client_settings: {"example.com": ["Port 2200"], "*": ["Port 22"]}`: `ssh -G
+     example.com` shows `port 2200`, `ssh -G localhost` shows `port 22`.
+  6. Refused, one run each: server `["Port 22", "Bogus yes"]`, server `["Port 22", "HostKey
+     /nonexistent"]`, client `{"*": ["Bogus yes"]}`. Each run fails, its output contains `failed to
+     validate`, the checksum of the file concerned is unchanged, and port 22 answers.
+  7. No run printed `[DEPRECATION WARNING]`.
+
+- [ ] **Step 6: See both fail for the known reasons.**
+  Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
+  Run: `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`. Expected: both fail in scenario 1
+  with `object of type 'dict' has no attribute 'iteritems'`.
+
+- [ ] **Step 7: Commit** `Add tests that run the role on Ubuntu 24.04 and Debian 13`, with the trailer
+  `Bug-introduced-by: 895222239f7b30c645225d717aff78df61b99c4f`: the first commit already holds
+  `iteritems()`, the `PermitLocalCommand:` typo and the restart of the service only.
+
+### Task 2: Make the role correct
+
+**Depends on:** Task 1 (`tests/lint.sh`, `tests/run.sh`)
+
+**Files:**
+- Modify: `defaults/main.yml`, `handlers/main.yml`, `meta/main.yml`, `tasks/main.yml`,
+  `templates/ssh_config.j2`, `templates/sshd_config.j2`
+
+**Interfaces:**
+- Consumes: the two test scripts.
+- Produces: handler topic `restart ssh`; the changed defaults that Task 4 documents.
+
+- [ ] **Step 1: `templates/`:** `ssh_config.j2` loops over `openssh_client_settings.items()` and
+  prints the pattern without the `e` filter; spacing `{{ param }}` in both.
+
+- [ ] **Step 2: `defaults/main.yml`:** exactly the changes in the spec's Defaults table. The two new
+  server lines take the place of the two `ClientAlive` lines; every other line keeps its value and
+  order. File ends with a newline.
+
+- [ ] **Step 3: `tasks/main.yml`:** three tasks, `Install server and client packages`, `Configure
+  OpenSSH client`, `Configure OpenSSH server`, with `ansible.builtin.apt` (both packages as a list
+  under `name`) and `ansible.builtin.template`, mode `"0644"`. Validation:
+
+  ```yaml
+  validate: ssh -G -F %s localhost
+  validate: /bin/sh -c 'mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -t -f %s'
+  ```
+
+- [ ] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
+
+  ```yaml
+  - name: Look up ssh socket activation
+    ansible.builtin.systemd_service:
+      name: ssh.socket
+      state: started
+    check_mode: true
+    changed_when: false
+    register: openssh_socket
+    listen: restart ssh
+
+  - name: Restart ssh
+    ansible.builtin.systemd_service:
+      name: "{{ 'ssh.socket' if openssh_socket.status.ActiveState == 'active' else 'ssh.service' }}"
+      state: restarted
+      daemon_reload: true
+    listen: restart ssh
+  ```
+
+- [ ] **Step 5: `meta/main.yml`:** `galaxy_tags` with the two current categories, no `categories`,
+  `min_ansible_version: "2.21"`, platforms Ubuntu `noble` and Debian `trixie`. Author, description,
+  company, licence and `dependencies` stay.
+
+- [ ] **Step 6: Run** `tests/lint.sh`, `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`.
+  Expected: all exit 0.
+
+- [ ] **Step 7: Revert check.** Apply each change below alone, see the named scenario fail, undo it.
+  Those marked U only show on Ubuntu 24.04, D only on Debian 13. All run in scratch copies of the
+  checkout.
+
+  | Change | Must fail in |
+  |---|---|
+  | `UseLogin no` back in the server defaults | scenario 1 |
+  | `UnusedConnectionTimeout` line removed | scenario 1 |
+  | A task that always reports a change | scenario 2 |
+  | Handler restarts `ssh.service` without `daemon_reload` (U) | scenario 3 |
+  | `mkdir` removed from the server check (U) | scenario 3 |
+  | Lookup handler without `check_mode: true`, so it starts the socket (D) | scenario 1 |
+  | Lookup handler as a plain `command`, which check mode skips | scenario 4 |
+  | Client settings sorted by pattern in the template | scenario 5 |
+  | Server check with `sshd -G` instead of `sshd -t` | scenario 6, `HostKey` |
+  | Client validation removed | scenario 6, client |
+  | A task that reads the injected fact `ansible_distribution` | scenario 7 |
+
+- [ ] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
+
+### Task 3: CI workflow
+
+**Depends on:** Task 1 (`tests/lint.sh`, `tests/run.sh`, `tests/requirements.txt`)
+
+**Files:**
+- Create: `.github/workflows/ci.yml`
+
+- [ ] **Step 1: Write the workflow:** name `CI`; on `pull_request` and on `push` to `master`;
+  `permissions: contents: read`; `runs-on: ubuntu-24.04`. Job `lint` runs `tests/lint.sh`. Job
+  `converge`, with `fail-fast: false` over `["ubuntu:24.04", "debian:13"]`, runs `tests/run.sh` with
+  that image. Both check out with `persist-credentials: false`, set up Python 3.13 and install
+  `tests/requirements.txt`. Actions are pinned by commit with the version as a trailing comment.
+
+- [ ] **Step 2: Run** `tests/lint.sh`, which also lints the workflow file. Expected: exit 0. The
+  workflow itself is proven by its first run on the PR.
+
+- [ ] **Step 3: Commit** `Run the checks on every pull request`.
+
+### Task 4: README
+
+**Depends on:** Task 2 (the final defaults)
+
+**Files:**
+- Modify: `README.md`
+
+- [ ] **Step 1: Rewrite the README** with these sections, keeping licence and author:
+  - Requirements: Ubuntu 24.04 or Debian 13 with systemd; ansible-core 2.21.
+  - Role Variables: the three variables, type, default, one example each. Both config files are
+    replaced whole, and files in `sshd_config.d` are not read. A config that OpenSSH rejects fails
+    the run and leaves the old file.
+  - Changing the port or access: the four lockout points from the spec's Risks, and keep a session
+    open.
+  - Idle sessions: closed after 1750 seconds, also a command without output, exit code 255, and how
+    to turn it off (override `openssh_server_settings` without the two timeout lines).
+  - Changed defaults: the spec's table, shortened.
+  - Example Playbook: valid YAML in current syntax.
+  - Tests: install `tests/requirements.txt`, run the two scripts.
+
+- [ ] **Step 2: Check:** every changed default in `git diff origin/master -- defaults/main.yml`
+  appears in the README, and the example playbook parses as YAML.
+
+- [ ] **Step 3: Commit** `Document supported systems and changed defaults`.
+
+## Finish
+
+Full run of `tests/lint.sh` and `tests/run.sh` for both images on the last commit, final review,
+pre-merge review, then the PR. The last pre-merge commit sets the spec's status to `Implemented` and
+marks this plan complete.
