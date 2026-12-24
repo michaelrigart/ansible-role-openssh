@@ -81,8 +81,9 @@ second script runs syntax check and lint. The workflow only calls these two scri
   1. Defaults. `sshd -G` and `ssh -G localhost` exit 0, and their stderr does not match
      `deprecated|unsupported|bad` (any case). `sshd -G` shows `channeltimeout session:*=1750` and
      `unusedconnectiontimeout 1750`. Port 22 answers.
-  2. The same again: the recap shows `changed=0`.
-  3. On `ubuntu:24.04`, stop `ssh.service` and require that `/run/sshd` is gone. Then
+  2. On `ubuntu:24.04`, stop `ssh.service` and require that `/run/sshd` is gone. The same again:
+     the recap shows `changed=0`.
+  3. On `ubuntu:24.04`, stop `ssh.service` in the same way. Then
      `openssh_server_settings: ["Port 2222", "UsePAM yes", "UseLogin no"]`: 2222 answers, 22 does
      not. Then, with the service now running, `["Port 22", "UsePAM yes"]`: 22 answers, 2222 does
      not. After each move `ssh.service` is active once the port has answered.
@@ -104,12 +105,14 @@ second script runs syntax check and lint. The workflow only calls these two scri
   10. Added by decision 3, and run after scenario 6 with its assertions, where owner and mode count
       as well: server `["Include /etc/ssh/sshd_config"]`; client `{"*": ["Include ~/.ssh/other"]}`;
       `openssh_config_path: /etc/ssh/custom`, a valid file of root, with `{"*": ["Include
-      /etc/ssh/custom"]}`; and that path with the default client settings, now owned by `nobody` with
-      mode 0600, with the server settings of the first case. Only the in-place check refuses these.
+      /etc/ssh/custom"]}`; and that path with the default client settings, now owned by `nobody`
+      with mode 0600, with the server settings of the first case. Only the in-place check refuses
+      these.
       The second case again with `ssh_config` moved away: the file is not created.
   11. Added by decision 3, after scenario 10: apply one `HostKey`, move that key away, and apply the
       same settings: the run fails. Set the server config's mode to 0600 and apply them again with
-      forced handlers: the run fails and the file is unchanged. Port 22 answers once the key is back.
+      forced handlers: the run fails and the file is unchanged. Port 22 answers once the key is
+      back.
 
 - [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -222,6 +225,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | File name condition removed | scenario 9, `sshd_config` |
   | `$` condition removed | scenario 9, `$NAME` |
   | In-place server check removed | scenario 10, server |
+  | `mkdir` removed from the in-place server check (U) | scenario 2 |
   | In-place client check without `-F` removed | scenario 10, `~/.ssh/other` |
   | In-place client check with `-F` removed | scenario 10, `/etc/ssh/custom` |
   | Previous files not put back | scenario 10, server |

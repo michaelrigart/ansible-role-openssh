@@ -40,10 +40,10 @@ for the defaults. OpenSSH uses the first match, so put `*` last.
 The role writes both config files in full. Files in `/etc/ssh/sshd_config.d` and
 `/etc/ssh/ssh_config.d` are not read, unless you add an `Include` setting.
 
-OpenSSH checks each file before the role replaces the old one. If it rejects your settings, the run
-fails and the old file stays. The client check has two limits: it does not see a value that only
-fails for one host, such as a wrong `%` token in `HostName`, and it does not follow a relative
-`Include`. Use an absolute path there.
+OpenSSH checks each file before the role replaces the old one, and again in place on every run. If
+it rejects a file, the role puts the old files back, does not restart OpenSSH, and the run fails.
+The client check runs for `localhost`, so it does not see a value that only fails for another host,
+such as a wrong `%` token in `HostName`.
 
 If one of the two files is a symlink, the role stops before it changes either of them. Replace the
 link with a regular file first.

@@ -38,24 +38,74 @@
     label: '{{ item.item }}'
   tags: configuration
 
-- name: Configure OpenSSH client
-  ansible.builtin.template:
-    src: ssh_config.j2
-    dest: '{{ openssh_config_path }}'
-    owner: root
-    group: root
-    mode: '0644'
-    validate: ssh -G -F %s localhost
+- name: Read the current config files
+  ansible.builtin.slurp:
+    src: '{{ item.item }}'
+  loop: "{{ openssh_config_files.results | selectattr('stat.exists') }}"
+  loop_control:
+    label: '{{ item.item }}'
+  register: openssh_current_config
   tags: configuration
 
-- name: Configure OpenSSH server
-  ansible.builtin.template:
-    src: sshd_config.j2
-    dest: /etc/ssh/sshd_config
-    owner: root
-    group: root
-    mode: '0644'
-    validate: /bin/sh -c 'mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -t -f %s'
+- name: Write the config files
+  tags: configuration
+  block:
+    - name: Configure OpenSSH client
+      ansible.builtin.template:
+        src: ssh_config.j2
+        dest: '{{ openssh_config_path }}'
+        owner: root
+        group: root
+        mode: '0644'
+        validate: ssh -G -F %s localhost
+
+    - name: Configure OpenSSH server
+      ansible.builtin.template:
+        src: sshd_config.j2
+        dest: /etc/ssh/sshd_config
+        owner: root
+        group: root
+        mode: '0644'
+        validate: /bin/sh -c 'mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -t -f %s'
+      register: openssh_server_config
+
+    - name: Check the installed config files
+      ansible.builtin.command:
+        argv: '{{ item }}'
+      loop:
+        - [ssh, -G, -F, '{{ openssh_config_path }}', localhost]
+        - [runuser, -u, nobody, --, ssh, -G, localhost]
+        - [/bin/sh, -c, mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -t]
+      changed_when: false
+
+  rescue:
+    - name: Put the previous config files back
+      ansible.builtin.copy:
+        content: '{{ item.content | b64decode }}'
+        dest: '{{ item.item.item }}'
+        owner: '{{ item.item.stat.uid }}'
+        group: '{{ item.item.stat.gid }}'
+        mode: '{{ item.item.stat.mode }}'
+      loop: '{{ openssh_current_config.results }}'
+      loop_control:
+        label: '{{ item.item.item }}'
+
+    - name: Remove config files that did not exist before
+      ansible.builtin.file:
+        path: '{{ item.item }}'
+        state: absent
+      loop: "{{ openssh_config_files.results | rejectattr('stat.exists') }}"
+      loop_control:
+        label: '{{ item.item }}'
+
+    - name: Stop because OpenSSH refused a config file
+      ansible.builtin.fail:
+        msg: OpenSSH refused a config file, see the failed task above. The previous files are back.
+
+- name: Restart OpenSSH when the server config changed
+  ansible.builtin.debug:
+    msg: "{{ 'Restarting at the end of the play' if openssh_server_config is changed else 'No restart needed' }}"
+  changed_when: openssh_server_config is changed
   notify:
     - restart ssh
   tags: configuration

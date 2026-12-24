@@ -54,6 +54,13 @@ answers_only_on() {
   if answers "$2"; then fail "port $2 still answers"; fi
 }
 
+stop_service() {
+  [ "$socket" = active ] || return 0
+  in_host systemctl start ssh.service
+  in_host systemctl stop ssh.service
+  if in_host test -e /run/sshd; then fail "/run/sshd still exists"; fi
+}
+
 activation() {
   [ "$(in_host systemctl is-active ssh.socket || true)" = "$socket" ] || fail "ssh.socket is not $socket"
   [ "$(in_host systemctl is-active ssh.service || true)" = active ] || fail "ssh.service is not active"
@@ -73,17 +80,21 @@ effective() {
   in_host "$@" 2>/dev/null | grep -xF "$expected" >/dev/null || fail "$* does not show $expected"
 }
 
-checksum() {
-  in_host sha256sum "$1"
+snapshot() {
+  in_host sh -c 'sha256sum "$1" && stat -c "%U:%G %a" "$1"' _ "$1"
+}
+
+rejected() {
+  local file=$1 settings=$2 reason=${3:-failed to validate} before
+  before=$(snapshot "$file")
+  if apply -e "$settings"; then fail "accepted $settings"; fi
+  grep -F "$reason" "$run" >/dev/null || fail "refused for another reason: $settings"
+  [ "$(snapshot "$file")" = "$before" ] || fail "$file changed by $settings"
 }
 
 refused() {
-  local file=$1 settings=$2 before
-  before=$(checksum "$file")
-  if apply -e "$settings"; then fail "accepted $settings"; fi
-  grep -F 'failed to validate' "$run" >/dev/null || fail "refused for another reason: $settings"
-  [ "$(checksum "$file")" = "$before" ] || fail "$file changed by $settings"
-  answers 22 || fail "port 22 does not answer after $settings"
+  rejected "$@"
+  answers 22 || fail "port 22 does not answer after $2"
 }
 
 docker build -q --build-arg "BASE=$base" -t "$image" tests/container
@@ -106,14 +117,12 @@ answers 22 || fail "port 22 does not answer"
 activation
 
 scenario "second run changes nothing"
+stop_service
 apply || fail "the second run fails"
 recap changed=0
 
 scenario "port change"
-if [ "$socket" = active ]; then
-  in_host systemctl stop ssh.service
-  if in_host test -e /run/sshd; then fail "/run/sshd still exists"; fi
-fi
+stop_service
 apply -e '{"openssh_server_settings": ["Port 2222", "UsePAM yes", "UseLogin no"]}' || fail "port 2222 does not apply"
 answers_only_on 2222 22
 activation
@@ -122,15 +131,15 @@ answers_only_on 22 2222
 activation
 
 scenario "check mode"
-before=$(checksum /etc/ssh/sshd_config)
+before=$(snapshot /etc/ssh/sshd_config)
 apply --check --diff -e '{"openssh_server_settings": ["Port 2222", "UsePAM yes"]}' || fail "check mode fails"
 grep -xF '+Port 2222' "$run" >/dev/null || fail "check mode does not show the new port"
-recap changed=2
-[ "$(checksum /etc/ssh/sshd_config)" = "$before" ] || fail "check mode changed sshd_config"
+recap changed=3
+[ "$(snapshot /etc/ssh/sshd_config)" = "$before" ] || fail "check mode changed sshd_config"
 answers_only_on 22 2222
 
 scenario "several Host blocks"
-apply -e '{"openssh_client_settings": {"example.com": ["Port 2200"], "*": ["Port 2300"]}}' || fail "Host blocks do not apply"
+apply -e '{"openssh_client_settings": {"\"example.com\"": ["Port 2200"], "*": ["Port 2300"]}}' || fail "Host blocks do not apply"
 effective 'port 2200' ssh -G example.com
 effective 'port 2300' ssh -G localhost
 
@@ -139,19 +148,41 @@ refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Port 22", "Bogus yes
 refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Port 22", "HostKey /nonexistent"]}'
 refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Bogus yes"]}}'
 
+scenario "settings that are only refused in place"
+refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
+refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Include ~/.ssh/other"]}}' 'non-zero return code'
+in_host sh -c 'echo "Port 2200" >/etc/ssh/custom'
+refused /etc/ssh/custom '{"openssh_config_path": "/etc/ssh/custom", "openssh_client_settings": {"*": ["Include /etc/ssh/custom"]}}' 'non-zero return code'
+in_host sh -c 'chown nobody /etc/ssh/custom && chmod 0600 /etc/ssh/custom'
+refused /etc/ssh/custom '{"openssh_config_path": "/etc/ssh/custom", "openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
+in_host mv /etc/ssh/ssh_config /etc/ssh/ssh_config.away
+if apply -e '{"openssh_client_settings": {"*": ["Include ~/.ssh/other"]}}'; then fail "accepted a new client config"; fi
+if in_host test -e /etc/ssh/ssh_config; then fail "a refused new client config stays"; fi
+in_host mv /etc/ssh/ssh_config.away /etc/ssh/ssh_config
+
+scenario "host key gone, same settings"
+settings='{"openssh_server_settings": ["Port 22", "HostKey /etc/ssh/ssh_host_ed25519_key"]}'
+apply -e "$settings" || fail "one host key does not apply"
+in_host mv /etc/ssh/ssh_host_ed25519_key /etc/ssh/key.away
+rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
+in_host chmod 0600 /etc/ssh/sshd_config
+ANSIBLE_FORCE_HANDLERS=true rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
+in_host mv /etc/ssh/key.away /etc/ssh/ssh_host_ed25519_key
+answers 22 || fail "port 22 does not answer with the host key back"
+
 scenario "client path that can lead to the server config"
-before=$(checksum /etc/ssh/sshd_config)
+before=$(snapshot /etc/ssh/sshd_config)
 for path in /etc/ssh/./sshd_config '/etc/ssh/$NAME'; do
   if apply -e "{\"openssh_config_path\": \"$path\"}"; then fail "accepted $path"; fi
   grep -F openssh_config_path "$run" >/dev/null || fail "$path is refused for another reason"
-  [ "$(checksum /etc/ssh/sshd_config)" = "$before" ] || fail "sshd_config changed by $path"
+  [ "$(snapshot /etc/ssh/sshd_config)" = "$before" ] || fail "sshd_config changed by $path"
 done
 
 scenario "symlinked config files"
 for file in ssh_config sshd_config; do
   in_host sh -c "mv /etc/ssh/$file /etc/ssh/$file.real && ln -s $file.real /etc/ssh/$file"
 done
-before=$(checksum /etc/ssh/ssh_config && checksum /etc/ssh/sshd_config)
+before=$(snapshot /etc/ssh/ssh_config && snapshot /etc/ssh/sshd_config)
 if apply -e '{"openssh_server_settings": ["Port 2222", "UsePAM yes"]}'; then
   fail "symlinked config files are accepted"
 fi
@@ -159,7 +190,7 @@ for file in ssh_config sshd_config; do
   grep -iE "/etc/ssh/$file.*symlink|symlink.*/etc/ssh/$file" "$run" >/dev/null || fail "$file is not named as a symlink"
   in_host test -L "/etc/ssh/$file" || fail "$file is no longer a symlink"
 done
-after=$(checksum /etc/ssh/ssh_config && checksum /etc/ssh/sshd_config)
+after=$(snapshot /etc/ssh/ssh_config && snapshot /etc/ssh/sshd_config)
 [ "$after" = "$before" ] || fail "a symlinked config file changed"
 
 echo "PASSED: $base"
