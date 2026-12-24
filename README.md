@@ -29,6 +29,7 @@ openssh_server_settings:
   - 'Port 22'
   - 'PermitRootLogin prohibit-password'
   - 'PasswordAuthentication no'
+  - 'KbdInteractiveAuthentication no'
   - 'UsePAM yes'
   - 'Subsystem sftp /usr/lib/openssh/sftp-server'
 ```
@@ -48,6 +49,7 @@ Changing the port or who can log in
 Some valid settings can still lock you out. Keep an SSH session open while you apply them; open
 sessions survive the restart. Check that:
 
+- your public key is already on the host: the defaults refuse password logins
 - no other process uses the new `Port`
 - the firewall allows the new `Port`
 - your inventory uses the new `Port` (`ansible_port`) after the change
