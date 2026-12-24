@@ -151,12 +151,13 @@ refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Bogus yes"]}}'
 scenario "settings that are only refused in place"
 refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
 refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Include ~/.ssh/other"]}}' 'non-zero return code'
-in_host sh -c 'echo "Port 2200" >/etc/ssh/custom'
+in_host sh -c 'echo "Port 2200" >/etc/ssh/custom && chmod 0644 /etc/ssh/custom'
 refused /etc/ssh/custom '{"openssh_config_path": "/etc/ssh/custom", "openssh_client_settings": {"*": ["Include /etc/ssh/custom"]}}' 'non-zero return code'
 in_host sh -c 'chown nobody /etc/ssh/custom && chmod 0600 /etc/ssh/custom'
 refused /etc/ssh/custom '{"openssh_config_path": "/etc/ssh/custom", "openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
 in_host mv /etc/ssh/ssh_config /etc/ssh/ssh_config.away
 if apply -e '{"openssh_client_settings": {"*": ["Include ~/.ssh/other"]}}'; then fail "accepted a new client config"; fi
+grep -F 'non-zero return code' "$run" >/dev/null || fail "a new client config is refused for another reason"
 if in_host test -e /etc/ssh/ssh_config; then fail "a refused new client config stays"; fi
 in_host mv /etc/ssh/ssh_config.away /etc/ssh/ssh_config
 

@@ -164,11 +164,12 @@ second script runs syntax check and lint. The workflow only calls these two scri
   Added by decision 3: `Read the current config files` (`ansible.builtin.slurp`, only files that
   exist), then the block `Write the config files` with both template tasks and `Check the installed
   config files` (`ansible.builtin.command`, never `changed`), which runs `ssh -G -F` on
-  `openssh_config_path`, `runuser -u nobody -- ssh -G localhost`, and `sshd -t` with the same
-  `mkdir`. Its `rescue` writes the previous content, owner, group and mode back, removes a file that
-  did not exist, and ends in `ansible.builtin.fail`. The `notify` moves from the server template to
-  a last task after the block, `Restart OpenSSH when the server config changed`
-  (`ansible.builtin.debug`, `changed` when the server template changed).
+  `openssh_config_path`, `/usr/sbin/runuser -u nobody -- ssh -G localhost` (the full path, because
+  `su` on Debian leaves `/usr/sbin` out of `PATH`), and `sshd -t` with the same `mkdir`. Its
+  `rescue` writes the previous content, owner, group and mode back, removes a file that did not
+  exist, and ends in `ansible.builtin.fail`. The `notify` moves from the server template to a last
+  task after the block, `Restart OpenSSH when the server config changed` (`ansible.builtin.debug`,
+  `changed` when the server template changed).
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 

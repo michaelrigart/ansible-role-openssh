@@ -43,7 +43,8 @@ The role writes both config files in full. Files in `/etc/ssh/sshd_config.d` and
 OpenSSH checks each file before the role replaces the old one, and again in place on every run. If
 it rejects a file, the role puts the old files back, does not restart OpenSSH, and the run fails.
 The client check runs for `localhost`, so it does not see a value that only fails for another host,
-such as a wrong `%` token in `HostName`.
+such as a wrong `%` token in `HostName`. Files that the client config includes must be readable by
+every user.
 
 If one of the two files is a symlink, the role stops before it changes either of them. Replace the
 link with a regular file first.
