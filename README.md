@@ -41,7 +41,9 @@ The role writes both config files in full. Files in `/etc/ssh/sshd_config.d` and
 `/etc/ssh/ssh_config.d` are not read, unless you add an `Include` setting.
 
 OpenSSH checks each file before the role replaces the old one. If it rejects your settings, the run
-fails and the old file stays.
+fails and the old file stays. The client check has two limits: it does not see a value that only
+fails for one host, such as a wrong `%` token in `HostName`, and it does not follow a relative
+`Include`. Use an absolute path there.
 
 If one of the two files is a symlink, the role stops before it changes either of them. Replace the
 link with a regular file first.
@@ -79,6 +81,9 @@ Current OpenSSH no longer knows some of the old defaults. These changed:
 | Client | Removed the second `ConnectTimeout` and `StrictHostKeyChecking`, which never took effect |
 | Client | `PermitLocalCommand: no` is now `PermitLocalCommand no` |
 | Both | `ChallengeResponseAuthentication` is now `KbdInteractiveAuthentication` |
+
+`Host` patterns are now written exactly as you give them. The role used to escape `&`, `<`, `>` and
+quotes as HTML.
 
 Example Playbook
 -------------------------
