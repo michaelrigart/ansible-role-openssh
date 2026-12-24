@@ -242,12 +242,14 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      README no longer names it as a limit. The configuration tasks and both handlers override
      `ignore_errors` and `ignore_unreachable` of the play: with either, Ansible skips the restore
      and still restarts, or reports a failed restart as success while no port answers. The restart
-     is also requested when neither `ssh.service` nor `ssh.socket` is active. Otherwise a second run
-     after a failed restart finds nothing changed and reports success while the server is down.
+     is also requested when `ssh.service` or `ssh.socket` is in the state `failed` and neither is
+     active. Otherwise a second run after a failed restart finds nothing changed and reports success
+     while the server is down. A server that someone stopped is `inactive`, not `failed`, and stays
+     stopped, as before.
    - *Cost.* About 60 lines in `tasks/main.yml`, which brings the total to about 230 against the
      170 estimated. A host whose OpenSSH config is already broken now fails on every run until it is
      repaired. A play that ignores errors now stops when the role refuses a config or cannot restart
-     OpenSSH. Every run starts an OpenSSH server that someone stopped. If the connection drops between the write and the check, a file that only fails in
+     OpenSSH. If the connection drops between the write and the check, a file that only fails in
      place stays; the next run then fails and names the cause.
    - *Checks.* `tests/run.sh` covers each of the three cases, a custom client path that includes
      itself, one with its own owner, group and mode, a client config that did not exist before, a
@@ -256,8 +258,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      server still answers. After the lost key it answers once the key is back: OpenSSH on Ubuntu
      24.04 reads the key again for every connection, so without it even a running server refuses
      them. A restart that fails because the new port is taken also fails the run under
-     `ignore_errors`, and the same settings bring the server up once the port is free. A dropped
-     connection is not simulated.
+     `ignore_errors`, and the same settings bring the server up once the port is free. With
+     unchanged settings a stopped server stays stopped. A dropped connection is not simulated.
    - *To reverse.* In `tasks/main.yml`, remove `Read the current config files`, `Check the installed
      config files`, the `rescue` section, `Request a restart of OpenSSH when needed` and the
      `ignore_errors` and `ignore_unreachable` lines, and move the `notify` back to `Configure
