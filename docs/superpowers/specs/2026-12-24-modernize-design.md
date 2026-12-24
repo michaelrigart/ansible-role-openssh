@@ -1,0 +1,175 @@
+# Modernize ansible-role-openssh
+
+**Status:** In progress
+**Sign-off:** pending
+**Size:** about 170 lines of non-test code (added plus deleted) over `defaults/`, `handlers/`,
+`meta/`, `tasks/`, `templates/` and one workflow; about 150 lines of tests. Based on a prototype of
+the handler and the config checks, and on the current files, which total 190 lines.
+
+## Summary
+
+- **Goal.** The role installs and configures OpenSSH correctly on Ubuntu 24.04 and Debian 13 with
+  ansible 14.2 / ansible-core 2.21, with the same public variables.
+- **Done when.** It converges and is idempotent on both systems, a port change takes effect, a bad
+  setting is refused, syntax check and lint are clean, and CI checks all of it on every PR.
+- **Your choices, as answered on 2026-12-24.** Repair the defaults, no hardening. Idle sessions end
+  after 29 minutes again. Both config files are checked before they are written. CI also runs the
+  role on both systems. The pinned CI dependencies.
+- **New since your answers.** The CI run needs two base images, `ubuntu:24.04` and `debian:13`.
+
+## Mandate
+
+- **Goal.** Bring this role up to date with ansible 14.2 / ansible-core 2.21 so that it is correct on
+  Ubuntu 24.04 and Debian 13, keeping its public variables and its behaviour except where the
+  current systems force a change.
+- **Done when.**
+  1. On clean Ubuntu 24.04 and Debian 13 systems with systemd, the role with its default variables
+     installs OpenSSH, both config files pass OpenSSH's own check without a warning, port 22
+     answers, and a second run changes nothing.
+  2. Changing `Port` in `openssh_server_settings` moves the running server to the new port on both.
+  3. An invalid server or client setting fails the run and leaves the file on disk unchanged.
+  4. `ansible-playbook --syntax-check` and `ansible-lint` pass, and neither they nor the runs in 1
+     print an Ansible deprecation warning (`[DEPRECATION WARNING]`).
+  5. A GitHub Actions workflow runs 1 to 4 on every PR and is green on this one.
+  6. The README names the supported systems and every changed default.
+- **May touch.** Only the repository `michaelrigart/ansible-role-openssh`, branch `feat/modernize`.
+  Not `master`, not the sibling roles, no forge settings, no Galaxy release.
+- **Increments.** One.
+- **Dependencies.** For tests and CI only; the role itself needs none. Each was looked up at its
+  registry and is the intended package.
+  - `ansible` 14.2.0, <https://pypi.org/project/ansible/14.2.0/> (2026-07-14)
+  - `ansible-lint` 26.11.1, <https://pypi.org/project/ansible-lint/26.11.1/> (2026-11-25)
+  - `actions/checkout` v7.0.1, <https://github.com/actions/checkout> (2026-07-20), pinned to commit
+    `3d3c42e5aac5ba805825da76410c181273ba90b1`
+  - `actions/setup-python` v7.1.0, <https://github.com/actions/setup-python> (2026-10-22), pinned to
+    commit `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`
+  - Docker official images `ubuntu:24.04` and `debian:13`, <https://hub.docker.com/_/ubuntu> and
+    <https://hub.docker.com/_/debian>, by release tag so that CI tests the current packages
+- **Pre-authorised actions.** None. The run needs no action from the stops list.
+- **Decisions I expect to make without you.**
+  1. A default turns out to behave differently on one of the two systems: I keep the value that
+     matches the old behaviour on both, and list it in the README.
+  2. The test containers behave differently on GitHub's runners than locally: I change the test
+     setup, never the role, and drop no check. If one cannot run there, I say so in the PR.
+  3. A lint rule conflicts with a name others may use (such as the handler name): I keep the name
+     working and suppress that one rule on that one line if there is no other way.
+  4. A pinned version turns out not to work: I take the nearest older release that is at least
+     seven days old, and record it.
+
+## What is wrong today
+
+Measured on 2026-12-24 in containers with systemd (OpenSSH 9.6p1 on Ubuntu 24.04, 10.0p1 on Debian
+13) with ansible-core 2.21.3.
+
+| Finding | Effect |
+|---|---|
+| `ssh_config.j2` calls `iteritems()` | The run fails at the client config; the server is never configured |
+| Client defaults: `hmac-ripemd160` in `MACs`, and `PermitLocalCommand:` with a colon | OpenSSH rejects the file, so every `ssh` command on the host would fail |
+| `restart ssh` restarts only `ssh.service` | Ubuntu 24.04 listens through `ssh.socket`: without a systemd reload the old port stays open and the new one does not |
+| `ClientAliveCountMax 0` | Since OpenSSH 8.2 it no longer ends idle sessions |
+| Seven server and three client defaults are unknown to OpenSSH | A warning for each at every start or `ssh` command |
+| `ansible-lint` | 19 failures |
+| `tests/test.yml` uses `../../ansible-role-openssh` | It only tests this checkout when the folder has exactly that name |
+
+The role parses, so the syntax check alone finds none of the first five.
+
+## Design
+
+### Tasks and templates
+
+- One `apt` task takes both packages as a list, with a cache refresh as today.
+- Fully qualified module names, quoted modes, `true`/`false`. The tags `package` and
+  `configuration` stay. File paths, owners and modes stay.
+- `ssh_config.j2` uses `items()` and no longer HTML-escapes the host pattern.
+- Both template tasks validate before they replace the file: the server with `sshd -G -f`, the client
+  with `ssh -G -F`. Not `sshd -t`: on Ubuntu 24.04 it fails on a correct file whenever the
+  socket-activated server is not running, because `/run/sshd` is then missing. Both forms catch an
+  unknown option and a bad value, also inside `Match` and in a `Host` block that does not apply.
+
+### Restart
+
+The handler looks up whether `ssh.socket` is active, without changing anything, and then restarts one
+unit in one task, together with the systemd reload: `ssh.socket` when it is active, otherwise
+`ssh.service`. It must stay one task: after the reload the changed socket has no open port until its
+restart, so with two tasks a run that opens a new connection per task would lock itself out.
+Restarting the socket also restarts a running `ssh.service`. Open sessions survive on both systems.
+
+The handler still answers to `notify: restart ssh`. The role now requires systemd on the host, which
+both supported systems use.
+
+### Defaults
+
+The variables keep their names and their shape. Settings a playbook overrides are used as given; one
+that OpenSSH rejects now fails the run. Changed defaults:
+
+| Where | Change | Why |
+|---|---|---|
+| Server | Removed: `Protocol`, `UsePrivilegeSeparation`, `KeyRegenerationInterval`, `ServerKeyBits`, `RSAAuthentication`, `RhostsRSAAuthentication`, `KerberosGetAFSToken`, `UseLogin` | OpenSSH ignores them or warns |
+| Server | `ClientAliveInterval 1750` and `ClientAliveCountMax 0` become `ChannelTimeout session:*=1750` and `UnusedConnectionTimeout 1750` | Restores the idle cutoff |
+| Client | Removed: `Protocol`, `RhostsRSAAuthentication`, `RSAAuthentication`, `Cipher`, `CompressionLevel`, `UsePrivilegedPort` | OpenSSH ignores them or warns |
+| Client | Removed: `MACs` | It only allowed outdated algorithms, one of which no longer exists; OpenSSH's own list applies |
+| Client | Removed: the second `ConnectTimeout` (30) and `StrictHostKeyChecking` | The first value always won; the effective settings do not change |
+| Client | `PermitLocalCommand: no` becomes `PermitLocalCommand no` | Typo that OpenSSH rejects |
+| Both | `ChallengeResponseAuthentication` becomes `KbdInteractiveAuthentication` | Current name of the same option, same value |
+
+Apart from the idle cutoff, the server's effective settings (`sshd -G`) are the same before and after
+on both systems. `PermitRootLogin yes`, `PasswordAuthentication no` and the rest stay.
+
+**The idle cutoff.** After 1750 seconds without traffic in a session it is closed, and a connection
+without open sessions or forwards is closed after the same time. The client exits with 255, so a
+script sees a failure. As before OpenSSH 8.2, a command that prints nothing for 29 minutes is cut
+off. One difference: a forward in use keeps the connection open, but no longer an idle shell beside
+it. `ChannelTimeout *` was rejected because it also cuts idle forwards in an active connection.
+
+### Metadata and README
+
+- `meta/main.yml`: `galaxy_tags` instead of `categories`, `min_ansible_version: "2.21"`, platforms
+  Ubuntu `noble` and Debian `trixie`. The Galaxy name does not change.
+- The README gets the supported systems, the requirements, the variables with an example, the changed
+  defaults above, and how to run the tests.
+
+### Tests and CI
+
+- `tests/test.yml` finds the role relative to itself, so it works from any checkout folder.
+- A script in `tests/` takes a base image, starts a container with systemd, without OpenSSH and with
+  service starts allowed as on a real host, and runs against it: the defaults, the same again (no
+  change allowed), a port change, and an invalid server and client setting. It fails on any
+  `[DEPRECATION WARNING]` and removes its container at the end. Python's
+  `CryptographyDeprecationWarning` about DSA does not count: ansible-core itself causes it with the
+  newest `cryptography` library, whatever the role does.
+- Ansible runs outside the container and connects through Docker, so the tests do not depend on the
+  SSH server they reconfigure. The `ansible` package already contains that connection plugin.
+- `.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, with read-only
+  permissions and no secrets: one job for syntax check and lint, one per system for the script.
+- Versions are pinned in `tests/requirements.txt` and, for the actions, by commit in the workflow.
+
+## Acceptance checks
+
+Each is run locally and in CI, and each new check is seen failing once with its fix reverted.
+
+1. Defaults, both systems: second run `changed=0`; `sshd -G` and `ssh -G` exit 0 without
+   "deprecated", "unsupported" or "bad"; port 22 answers with a host key.
+2. Port change to 2222, both systems: 2222 answers and 22 does not. On Ubuntu 24.04 this runs with
+   `ssh.service` stopped and with it running.
+3. An invalid server setting and an invalid client setting: the task fails, the file's checksum is
+   unchanged, and the server still answers.
+4. The effective idle settings are 1750 seconds. The cutoff itself was measured with 4 seconds
+   during design and is not repeated in CI.
+
+## Risks
+
+- **Lockout.** A wrong server config or restart can cut off a host. The validation, the single
+  restart task and check 2 cover this. Changing `Port` still means that the inventory and any
+  firewall must follow; the README says so.
+- **Idle cutoff returns** on hosts that have run without it since OpenSSH 8.2. The README names it
+  and how to turn it off.
+- **Older systems.** Ubuntu 22.04 and Debian 12 are no longer listed and are not tested. Their
+  OpenSSH has no `sshd -G` (added in 9.3), so the role stops there and leaves the server config
+  untouched.
+
+## Rejected
+
+- **Molecule** for the test runs: another dependency for what one short script does.
+- **Drop-in files in `sshd_config.d`:** the role has always owned the whole file, and the first value
+  wins in OpenSSH, so a mix would change the behaviour. Files there stay ignored, as today.
+- **Hardening the defaults:** your choice on 2026-12-24.
