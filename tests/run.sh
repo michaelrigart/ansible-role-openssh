@@ -86,16 +86,22 @@ effective() {
   in_host "$@" 2>/dev/null | grep -xF "$expected" >/dev/null || fail "$* does not show $expected"
 }
 
+starts() {
+  in_host systemctl show --property=InvocationID --value ssh.service ssh.socket
+}
+
 snapshot() {
   in_host sh -c 'sha256sum "$1" && stat -c "%U:%G %a" "$1"' _ "$1"
 }
 
 rejected() {
-  local file=$1 settings=$2 reason=${3:-failed to validate} before
+  local file=$1 settings=$2 reason=${3:-failed to validate} before started
   before=$(snapshot "$file")
+  started=$(starts)
   if apply -e "$settings"; then fail "accepted $settings"; fi
   grep -F "$reason" "$run" >/dev/null || fail "refused for another reason: $settings"
   [ "$(snapshot "$file")" = "$before" ] || fail "$file changed by $settings"
+  [ "$(starts)" = "$started" ] || fail "OpenSSH restarted by $settings"
 }
 
 refused() {
@@ -176,7 +182,6 @@ in_host mv /etc/ssh/ssh_host_ed25519_key /etc/ssh/key.away
 rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
 in_host chmod 0600 /etc/ssh/sshd_config
 ANSIBLE_FORCE_HANDLERS=true rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
-in_host systemctl is-active ssh.service ssh.socket >/dev/null || fail "forced handlers restart into a refused config"
 in_host mv /etc/ssh/key.away /etc/ssh/ssh_host_ed25519_key
 answers 22 || fail "port 22 does not answer with the host key back"
 

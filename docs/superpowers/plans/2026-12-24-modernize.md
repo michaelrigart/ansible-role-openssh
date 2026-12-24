@@ -96,7 +96,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
      quotes only work when the template does not escape them.
   6. Refused, one run each: server `["Port 22", "Bogus yes"]`, server `["Port 22", "HostKey
      /nonexistent"]`, client `{"*": ["Bogus yes"]}`. Each run fails, its output contains `failed to
-     validate`, the checksum of the file concerned is unchanged, and port 22 answers.
+     validate`, the checksum of the file concerned is unchanged, the `InvocationID` of `ssh.service`
+     and `ssh.socket` is unchanged, and port 22 answers.
   7. No run printed `[DEPRECATION WARNING]`.
   8. Added by decision 1 in the spec: both config files moved aside and replaced by symlinks to
      them. The run fails, names both files as symlinks, and leaves links and content unchanged.
@@ -115,8 +116,8 @@ second script runs syntax check and lint. The workflow only calls these two scri
         and the server settings of the first case
   11. Added by decision 3, after scenario 10: apply one `HostKey`, move that key away, and apply the
       same settings: the run fails. Set the server config's mode to 0600 and apply them again with
-      forced handlers: the run fails, the file is unchanged, and a unit is still active while the
-      key is away. Port 22 answers once the key is back.
+      forced handlers: the run fails, and the file and both `InvocationID`s are unchanged. Port 22
+      answers once the key is back.
   12. Added by decision 3, after scenario 11: another process listens on 2223, on IPv4 and IPv6,
       because `sshd` starts when it can bind one of them. `["Port 2223", "UsePAM yes"]` with
       `play_ignores_errors`: the run fails at the restart. The port is freed and the same settings
@@ -248,7 +249,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | Group not put back | scenario 10, `/etc/ssh/custom` of `nobody` |
   | New file not removed | scenario 10, new client config |
   | In-place check only when a file changed | scenario 11, first run |
-  | `notify` on the server template again (D) | scenario 11, forced handlers |
+  | `notify` on the server template again | scenario 11, forced handlers |
   | Host pattern escaped with `e` again | scenario 5, `quoted.example` |
   | `ignore_errors: false` removed from the block | scenario 10, ignored errors |
   | `ignore_errors: false` removed from the restart handler | scenario 12 |
