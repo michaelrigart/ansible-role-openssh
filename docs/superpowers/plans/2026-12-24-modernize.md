@@ -138,7 +138,9 @@ second script runs syntax check and lint. The workflow only calls these two scri
   Added by decision 1 in the spec, before the two template tasks and with the tag `configuration`:
   `Look up the config files` (`ansible.builtin.stat` on `openssh_config_path` and
   `/etc/ssh/sshd_config`) and `Refuse symlinked config files` (`ansible.builtin.assert`), whose
-  message is `<path> is a symlink. Replace it with a regular file first.`
+  message is `<path> is a symlink. Replace it with a regular file first.` Before both, `Refuse the
+  server config as client config` (`ansible.builtin.assert`) stops when `openssh_config_path` is
+  `/etc/ssh/sshd_config`.
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
