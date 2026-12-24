@@ -244,10 +244,12 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      170 estimated. A host whose OpenSSH config is already broken now fails on every run until it is
      repaired. If the connection drops between the write and the check, a file that only fails in
      place stays; the next run then fails and names the cause.
-   - *Checks.* `tests/run.sh` covers each of the three cases, a custom client path with its own
-     owner and mode, a client config that did not exist before, and the lost host key once with
-     nothing changed and once with a changed mode and forced handlers. Each run fails, the files are
-     as before, and the server still answers.
+   - *Checks.* `tests/run.sh` covers each of the three cases, a custom client path that includes
+     itself, one with its own owner and mode, a client config that did not exist before, and the
+     lost host key once with nothing changed and once with a changed mode and forced handlers. Each
+     run fails, the files are as before, and the server still answers. After the lost key it answers
+     once the key is back: OpenSSH on Ubuntu 24.04 reads the key again for every connection, so
+     without it even a running server refuses them.
    - *To reverse.* In `tasks/main.yml`, remove `Read the current config files`, `Check the installed
      config files` and the `rescue` section, move the `notify` back to `Configure OpenSSH server`,
      and remove the two scenarios in `tests/run.sh`.
