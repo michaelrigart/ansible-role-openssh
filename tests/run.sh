@@ -49,11 +49,15 @@ answers() {
   in_host ssh-keyscan -T 5 -p "$1" "${2:-127.0.0.1}" 2>/dev/null | grep ed25519 >/dev/null
 }
 
+silent() {
+  for address in 127.0.0.1 ::1; do
+    if answers "$1" "$address"; then fail "port $1 answers on $address$2"; fi
+  done
+}
+
 answers_only_on() {
   answers "$1" || fail "port $1 does not answer"
-  for address in 127.0.0.1 ::1; do
-    if answers "$2" "$address"; then fail "port $2 still answers on $address"; fi
-  done
+  silent "$2" " after the move to $1"
 }
 
 stop_service() {
@@ -189,7 +193,7 @@ answers 2223 || fail "port 2223 does not answer after a failed restart"
 scenario "server stopped on purpose"
 in_host systemctl stop ssh.socket ssh.service
 apply -e "{$settings}" || fail "the settings fail while the server is stopped"
-if answers 2223; then fail "the role starts a server that was stopped on purpose"; fi
+silent 2223 " although the server was stopped on purpose"
 apply -e '{"openssh_server_settings": ["Port 22", "UsePAM yes"]}' || fail "port 22 does not apply after a stop"
 answers 22 || fail "port 22 does not answer after a stop"
 

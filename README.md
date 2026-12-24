@@ -45,7 +45,8 @@ it rejects a file, the role puts the old files back, does not restart OpenSSH, a
 
 A refused file, a failed restart and a lost connection stop the run even when your play sets
 `ignore_errors` or `ignore_unreachable`. After a failed restart, fix the cause and run the role
-again: it starts the failed server. A server that you stopped yourself stays stopped.
+again: it starts the failed server. A server that you stopped yourself stays stopped until a run
+changes the server config: that run starts it.
 
 The client check runs for `localhost`, so it does not see a value that only fails for another host,
 such as a wrong `%` token in `HostName`. Files that the client config includes must be readable by

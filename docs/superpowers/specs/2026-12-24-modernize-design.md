@@ -244,10 +244,10 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      and still restarts, or reports a failed restart as success while no port answers. The restart
      is also requested when `ssh.service` or `ssh.socket` is in the state `failed` and neither is
      active. Otherwise a second run after a failed restart finds nothing changed and reports success
-     while the server is down. A server that someone stopped is `inactive`, not `failed`, and stays
-     stopped, as before.
-   - *Cost.* About 60 lines in `tasks/main.yml`, which brings the total to about 230 against the
-     170 estimated. A host whose OpenSSH config is already broken now fails on every run until it is
+     while the server is down. A server that someone stopped is `inactive`, not `failed`, and as
+     before only a run that changes the server config starts it.
+   - *Cost.* About 85 lines in `tasks/` and `handlers/`, which brings the total to about 255 against
+     the 170 estimated. A host whose OpenSSH config is already broken now fails on every run until it is
      repaired. A play that ignores errors now stops when the role refuses a config or cannot restart
      OpenSSH. If the connection drops between the write and the check, a file that only fails in
      place stays; the next run then fails and names the cause.
