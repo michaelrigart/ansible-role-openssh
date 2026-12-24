@@ -256,5 +256,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      them. A restart that fails because the new port is taken also fails the run under
      `ignore_errors`. A dropped connection is not simulated.
    - *To reverse.* In `tasks/main.yml`, remove `Read the current config files`, `Check the installed
-     config files` and the `rescue` section, move the `notify` back to `Configure OpenSSH server`,
-     and remove the two scenarios in `tests/run.sh`.
+     config files`, the `rescue` section, `Restart OpenSSH when the server config changed` and the
+     `ignore_errors` and `ignore_unreachable` lines, and move the `notify` back to `Configure OpenSSH
+     server`. Remove the same two lines from both handlers. In `tests/`, remove the three scenarios
+     for this decision and `play_ignores_errors`, and expect `changed=2` again in check mode. Undo
+     the README paragraph on the checks.
