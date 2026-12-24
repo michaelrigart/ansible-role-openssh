@@ -43,6 +43,9 @@ The role writes both config files in full. Files in `/etc/ssh/sshd_config.d` and
 OpenSSH checks each file before the role replaces the old one. If it rejects your settings, the run
 fails and the old file stays.
 
+If one of the two files is a symlink, the role stops before it changes either of them. Replace the
+link with a regular file first.
+
 Changing the port or who can log in
 -----------------------------------
 

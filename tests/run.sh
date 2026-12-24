@@ -139,4 +139,19 @@ refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Port 22", "Bogus yes
 refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Port 22", "HostKey /nonexistent"]}'
 refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Bogus yes"]}}'
 
+scenario "symlinked config files"
+for file in ssh_config sshd_config; do
+  in_host sh -c "mv /etc/ssh/$file /etc/ssh/$file.real && ln -s $file.real /etc/ssh/$file"
+done
+before=$(checksum /etc/ssh/ssh_config && checksum /etc/ssh/sshd_config)
+if apply -e '{"openssh_server_settings": ["Port 2222", "UsePAM yes"]}'; then
+  fail "symlinked config files are accepted"
+fi
+for file in ssh_config sshd_config; do
+  grep -F "/etc/ssh/$file is a symlink" "$run" >/dev/null || fail "$file is not named as a symlink"
+  in_host test -L "/etc/ssh/$file" || fail "$file is no longer a symlink"
+done
+after=$(checksum /etc/ssh/ssh_config && checksum /etc/ssh/sshd_config)
+[ "$after" = "$before" ] || fail "a symlinked config file changed"
+
 echo "PASSED: $base"

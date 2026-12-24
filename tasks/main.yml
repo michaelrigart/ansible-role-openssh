@@ -10,6 +10,25 @@
     cache_valid_time: 3600
   tags: package
 
+- name: Look up the config files
+  ansible.builtin.stat:
+    path: '{{ item }}'
+  loop:
+    - '{{ openssh_config_path }}'
+    - /etc/ssh/sshd_config
+  register: openssh_config_files
+  tags: configuration
+
+- name: Refuse symlinked config files
+  ansible.builtin.assert:
+    that: not (item.stat.islnk | default(false))
+    fail_msg: '{{ item.item }} is a symlink. Replace it with a regular file first.'
+    quiet: true
+  loop: '{{ openssh_config_files.results }}'
+  loop_control:
+    label: '{{ item.item }}'
+  tags: configuration
+
 - name: Configure OpenSSH client
   ansible.builtin.template:
     src: ssh_config.j2
