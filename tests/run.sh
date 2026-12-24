@@ -178,6 +178,7 @@ in_host mv /etc/ssh/ssh_config.away /etc/ssh/ssh_config
 scenario "host key gone, same settings"
 settings='{"openssh_server_settings": ["Port 22", "HostKey /etc/ssh/ssh_host_ed25519_key"]}'
 apply -e "$settings" || fail "one host key does not apply"
+answers 22 || fail "port 22 does not answer with one host key"
 in_host mv /etc/ssh/ssh_host_ed25519_key /etc/ssh/key.away
 rejected /etc/ssh/sshd_config "$settings" 'non-zero return code'
 in_host chmod 0600 /etc/ssh/sshd_config
