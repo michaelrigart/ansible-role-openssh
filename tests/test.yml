@@ -4,3 +4,4 @@
   roles:
     - role: "{{ playbook_dir }}/.."  # noqa: role-name[path]
       become: true
+      ignore_errors: "{{ play_ignores_errors | default(false) }}"

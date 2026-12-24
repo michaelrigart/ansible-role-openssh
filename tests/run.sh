@@ -139,8 +139,9 @@ recap changed=3
 answers_only_on 22 2222
 
 scenario "several Host blocks"
-apply -e '{"openssh_client_settings": {"\"example.com\"": ["Port 2200"], "*": ["Port 2300"]}}' || fail "Host blocks do not apply"
+apply -e '{"openssh_client_settings": {"example.com": ["Port 2200"], "\"quoted.example\"": ["Port 2250"], "*": ["Port 2300"]}}' || fail "Host blocks do not apply"
 effective 'port 2200' ssh -G example.com
+effective 'port 2250' ssh -G quoted.example
 effective 'port 2300' ssh -G localhost
 
 scenario "refused settings"
@@ -150,10 +151,11 @@ refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Bogus yes"]}}'
 
 scenario "settings that are only refused in place"
 refused /etc/ssh/sshd_config '{"openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
+refused /etc/ssh/sshd_config '{"play_ignores_errors": true, "openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
 refused /etc/ssh/ssh_config '{"openssh_client_settings": {"*": ["Include ~/.ssh/other"]}}' 'non-zero return code'
 in_host sh -c 'echo "Port 2200" >/etc/ssh/custom && chmod 0644 /etc/ssh/custom'
 refused /etc/ssh/custom '{"openssh_config_path": "/etc/ssh/custom", "openssh_client_settings": {"*": ["Include /etc/ssh/custom"]}}' 'non-zero return code'
-in_host sh -c 'chown nobody /etc/ssh/custom && chmod 0600 /etc/ssh/custom'
+in_host sh -c 'chown nobody:nogroup /etc/ssh/custom && chmod 0600 /etc/ssh/custom'
 refused /etc/ssh/custom '{"openssh_config_path": "/etc/ssh/custom", "openssh_server_settings": ["Include /etc/ssh/sshd_config"]}' 'non-zero return code'
 in_host mv /etc/ssh/ssh_config /etc/ssh/ssh_config.away
 if apply -e '{"openssh_client_settings": {"*": ["Include ~/.ssh/other"]}}'; then fail "accepted a new client config"; fi
