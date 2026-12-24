@@ -1,7 +1,7 @@
 # Modernize ansible-role-openssh
 
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-24: "I follow your recommendations"
 **Size:** about 170 lines of non-test code (added plus deleted) over `defaults/`, `handlers/`,
 `meta/`, `tasks/`, `templates/` and one workflow; about 150 lines of tests. Based on a prototype of
 the handler and the config checks, and on the current files, which total 190 lines.
