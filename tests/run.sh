@@ -174,7 +174,7 @@ in_host mv /etc/ssh/key.away /etc/ssh/ssh_host_ed25519_key
 answers 22 || fail "port 22 does not answer with the host key back"
 
 scenario "failed restart while the play ignores errors"
-docker exec -d "$host" python3 -m http.server 2223
+docker exec -d "$host" python3 -m http.server --bind :: 2223
 if apply -e '{"play_ignores_errors": true, "openssh_server_settings": ["Port 2223", "UsePAM yes"]}'; then
   fail "a failed restart is reported as success"
 fi
