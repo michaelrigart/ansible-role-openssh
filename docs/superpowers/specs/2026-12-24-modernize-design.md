@@ -201,8 +201,9 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      role replaced the link by itself with Ansible 2.4 or newer, so hosts it configured that way
      have regular files. The README says so, and the test script runs the role once with both files
      as symlinks and requires that it names both and changes neither link nor content.
-   - *To reverse.* Remove the two tasks before `Configure OpenSSH client` in `tasks/main.yml` and
-     the symlink scenario in `tests/run.sh`.
+   - *To reverse.* Remove the task `Refuse symlinked config files` in `tasks/main.yml`, the symlink
+     scenario in `tests/run.sh` and the README paragraph on symlinks. `Look up the config files`
+     stays, because decision 3 uses it.
 2. **The role refuses an `openssh_config_path` that ends in `sshd_config` or contains `$`.**
    - *What came up.* With `openssh_config_path` set to the server config, the client config replaces
      the server config, and a server config that is refused afterwards does not repair it. That is
@@ -219,8 +220,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
    - *Check.* `tests/run.sh` runs the role with `openssh_config_path` set to
      `/etc/ssh/./sshd_config` and to `/etc/ssh/$NAME`: both fail and the server config's checksum
      is unchanged.
-   - *To reverse.* Remove the task `Refuse the server config as client config` in `tasks/main.yml`
-     and its scenario in `tests/run.sh`.
+   - *To reverse.* Remove the task `Refuse the server config as client config` in `tasks/main.yml`,
+     its scenario in `tests/run.sh` and the sentence in the README's variable table.
 3. **The role also checks the installed files, on every run, and puts the old ones back.**
    - *What came up.* The check before the write sees a copy at another path, and Ansible skips it
      when the content did not change. Reproduced on both systems: a host key that has disappeared is
@@ -247,8 +248,8 @@ Each is run locally and in CI, and each new check is seen failing once with its 
      while the server is down. A server that someone stopped is `inactive`, not `failed`, and as
      before only a run that changes the server config starts it.
    - *Cost.* About 85 lines in `tasks/` and `handlers/`, which brings the total to about 255 against
-     the 170 estimated. A host whose OpenSSH config is already broken now fails on every run until it is
-     repaired. A play that ignores errors now stops when the role refuses a config or cannot restart
+     the 170 estimated. A host whose OpenSSH config is already broken now fails on every run until
+     it is repaired. A play that ignores errors now stops when the role refuses a config or cannot restart
      OpenSSH. If the connection drops between the write and the check, a file that only fails in
      place stays; the next run then fails and names the cause.
    - *Checks.* `tests/run.sh` covers each of the three cases, a custom client path that includes
