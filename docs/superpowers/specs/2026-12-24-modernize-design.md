@@ -165,12 +165,12 @@ Each is run locally and in CI, and each new check is seen failing once with its 
 
 ## Risks
 
-- **Lockout.** A wrong server config or restart can cut off a host. The server check refuses a
-  config that OpenSSH itself rejects, and the single restart task avoids a gap in between; checks 2
-  and 3 test both. Not covered, and named in the README: a new `Port` that another process already
-  uses, a `Port` that the inventory or the firewall does not follow, and a valid config that shuts
-  you out, such as an `AllowUsers` without your user. Open sessions survive a restart, so keep one
-  open while changing these.
+- **Lockout.** A wrong server config or restart can cut off a host. What is tested is listed under
+  Acceptance checks, and nothing more. In particular, no test watches for a gap during the restart;
+  using one task is what avoids it. The README names what the role cannot prevent: a new `Port` that
+  another process already uses, a `Port` that the inventory or the firewall does not follow, and a
+  valid config that shuts you out, such as an `AllowUsers` without your user. Open sessions survive
+  a restart, so keep one open while changing these.
 - **Idle cutoff returns** on hosts that have run without it since OpenSSH 8.2. The README names it
   and how to turn it off.
 - **Older systems.** Ubuntu 22.04 and Debian 12 are no longer listed and are not tested. On Ubuntu
