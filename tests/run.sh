@@ -15,6 +15,7 @@ esac
 
 image=openssh-role-test:${base/:/-}
 host=openssh-role-test-$$
+export ANSIBLE_PIPELINING=true
 run=$(mktemp "${TMPDIR:-/tmp}/openssh-role.XXXXXX")
 trap 'docker rm -f "$host" >/dev/null 2>&1 || true; rm -f "$run"' EXIT
 
