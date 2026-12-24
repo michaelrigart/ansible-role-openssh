@@ -117,6 +117,9 @@ second script runs syntax check and lint. The workflow only calls these two scri
       same settings: the run fails. Set the server config's mode to 0600 and apply them again with
       forced handlers: the run fails and the file is unchanged. Port 22 answers once the key is
       back.
+  12. Added by decision 3, after scenario 11: another process listens on 2223. `["Port 2223", "UsePAM
+      yes"]` with `play_ignores_errors`: the run fails at the restart. Then `["Port 22", "UsePAM
+      yes"]` applies and 22 answers.
 
 - [x] **Step 6: See both fail for the known reasons.**
   Run: `tests/lint.sh`. Expected: fails with the lint findings from the spec.
@@ -174,8 +177,9 @@ second script runs syntax check and lint. The workflow only calls these two scri
   exist, and ends in `ansible.builtin.fail`. The `notify` moves from the server template to a last
   task after the block, `Restart OpenSSH when the server config changed` (`ansible.builtin.debug`,
   `changed` when the server template changed). All tasks with the tag `configuration` sit in one
-  block, `Configure OpenSSH`, that carries the tag and `ignore_errors: false`: when a play ignores
-  errors, Ansible skips a `rescue` and goes on.
+  block, `Configure OpenSSH`, that carries the tag, `ignore_errors: false` and `ignore_unreachable:
+  false`: when a play ignores either, Ansible skips a `rescue` and goes on. Both handlers carry the
+  same two lines.
 
 - [x] **Step 4: `handlers/main.yml`:** both handlers listen to `restart ssh`.
 
@@ -243,6 +247,7 @@ second script runs syntax check and lint. The workflow only calls these two scri
   | `notify` on the server template again (D) | scenario 11, forced handlers |
   | Host pattern escaped with `e` again | scenario 5, `quoted.example` |
   | `ignore_errors: false` removed from the block | scenario 10, ignored errors |
+  | `ignore_errors: false` removed from the restart handler | scenario 12 |
 
 - [x] **Step 8: Commit** `Make the role work on current Ansible, Ubuntu and Debian`.
 

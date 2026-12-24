@@ -13,6 +13,7 @@
 - name: Configure OpenSSH
   tags: configuration
   ignore_errors: false
+  ignore_unreachable: false
   block:
     - name: Refuse the server config as client config
       ansible.builtin.assert:

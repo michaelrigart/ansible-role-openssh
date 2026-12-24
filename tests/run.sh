@@ -173,6 +173,15 @@ ANSIBLE_FORCE_HANDLERS=true rejected /etc/ssh/sshd_config "$settings" 'non-zero 
 in_host mv /etc/ssh/key.away /etc/ssh/ssh_host_ed25519_key
 answers 22 || fail "port 22 does not answer with the host key back"
 
+scenario "failed restart while the play ignores errors"
+docker exec -d "$host" python3 -m http.server 2223
+if apply -e '{"play_ignores_errors": true, "openssh_server_settings": ["Port 2223", "UsePAM yes"]}'; then
+  fail "a failed restart is reported as success"
+fi
+grep -F 'Unable to restart service' "$run" >/dev/null || fail "the run fails for another reason"
+apply -e '{"openssh_server_settings": ["Port 22", "UsePAM yes"]}' || fail "port 22 does not apply after a failed restart"
+answers 22 || fail "port 22 does not answer after a failed restart"
+
 scenario "client path that can lead to the server config"
 before=$(snapshot /etc/ssh/sshd_config)
 for path in /etc/ssh/./sshd_config '/etc/ssh/$NAME'; do

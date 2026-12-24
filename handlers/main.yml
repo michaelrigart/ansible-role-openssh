@@ -7,6 +7,8 @@
   check_mode: true
   changed_when: false
   register: openssh_socket
+  ignore_errors: false
+  ignore_unreachable: false
   listen: restart ssh
 
 - name: Restart ssh
@@ -14,4 +16,6 @@
     name: "{{ 'ssh.socket' if openssh_socket.status.ActiveState == 'active' else 'ssh.service' }}"
     state: restarted
     daemon_reload: true
+  ignore_errors: false
+  ignore_unreachable: false
   listen: restart ssh
