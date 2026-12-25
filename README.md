@@ -7,7 +7,7 @@ Requirements
 ------------
 
 - Ubuntu 24.04 or Debian 13, with systemd
-- ansible-core 2.21 (ansible 14.2)
+- ansible-core 2.21 (ansible 14.7)
 
 Role Variables
 --------------
@@ -98,7 +98,7 @@ Example Playbook
 ```yaml
 - hosts: servers
   roles:
-    - role: MichaelRigart.openssh
+    - role: michaelrigart.openssh
       become: true
 ```
 

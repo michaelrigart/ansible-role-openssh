@@ -109,6 +109,14 @@ refused() {
   answers 22 || fail "port 22 does not answer after $2"
 }
 
+if [ "$base" = debian:13 ]; then
+  scenario "default lint rules"
+  ANSIBLE_DEPRECATION_WARNINGS=true ansible-lint --offline --config-file /dev/null 2>&1 | tee "$run" || fail "the default lint rules find a problem"
+  if grep -Ei 'deprecat(ion ?warning|ed\])' "$run" >/dev/null; then
+    fail "deprecation warning from the default lint rules"
+  fi
+fi
+
 docker build -q --build-arg "BASE=$base" -t "$image" tests/container
 docker run -d --name "$host" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock "$image"
 state=
